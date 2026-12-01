@@ -1,0 +1,289 @@
+<?php
+
+/**
+ * @file
+ * Hooks for AIncient Pages.
+ */
+
+declare(strict_types=1);
+
+use Drupal\aincient_pages\ConsoleDeepLink;
+use Aincient\PageModel\ReservedAliases;
+use Drupal\aincient_pages\SiteIdentity;
+use Drupal\Core\Access\AccessResult;
+use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityTypeInterface;
+use Drupal\Core\Session\AccountInterface;
+
+// Studio-authored content — an `aincient_page` node, a `block` media, an `image`
+// media — is authored and edited through the chat console's studios (the AI +
+// the studio's structured controls), not the backend entity form. The only
+// backend affordance is the "Edit in studio" operation below — it deep-links the
+// admin content/media list's operations menu straight into the right studio.
+
+/**
+ * Implements hook_entity_operation().
+ *
+ * Adds an "Edit in studio" link to the operations menu (e.g. on /admin/content
+ * and the media admin) for the studio-authored entities. It points at the
+ * console's room-primary deep link — /atelier/content/node/<nid>,
+ * /atelier/content/block/<id> or /atelier/media/image/<id> — via
+ * {@see \Drupal\aincient_pages\ConsoleDeepLink} (the shared entity→studio map),
+ * the route contract in aincient_chat.routing.yml. This replaces the retired
+ * `?page=`/`?block=` query the SPA no longer reads (the room now owns the path;
+ * see chat-ui/src/console-url.ts). The default entity "Edit" still goes to the
+ * raw field form; this routes the operator to the structured studio editor.
+ */
+function aincient_pages_entity_operation(EntityInterface $entity): array {
+  $url = ConsoleDeepLink::editUrl($entity);
+  $permission = ConsoleDeepLink::studioPermission($entity);
+  if ($url === NULL || $permission === NULL) {
+    return [];
+  }
+
+  // Only offer the link to users who can open the console AND enter the studio
+  // it targets — otherwise the deep link lands on a console that falls back to
+  // the default studio (and the studio's load endpoint would 403 anyway).
+  $account = \Drupal::currentUser();
+  if (!$account->hasPermission('use aincient operator console')
+    || !$account->hasPermission($permission)) {
+    return [];
+  }
+
+  return [
+    'edit_in_studio' => [
+      'title' => t('Edit in studio'),
+      'weight' => -10,
+      'url' => $url,
+    ],
+  ];
+}
+
+/**
+ * Implements hook_node_access().
+ *
+ * The ONE custom access rule of the editorial workflow (the rest is core
+ * content_moderation transition permissions): some moderation states are
+ * READ-ONLY. This is the single source the studio, the node form, Views and any
+ * future surface all read — "can edit?" is `$node->access('update')`, never a
+ * bespoke per-surface policy (see plans/content-workflow.md).
+ *
+ * Policy (state × the edit table): a node Under review or Archived cannot be
+ * edited in place — an edit would change what a reviewer is approving, or
+ * silently revive archived content. To resume editing the user takes an explicit
+ * transition (Withdraw/reject → Draft, or Restore → Draft), which is a separate
+ * permission, not `update`. Draft and Published stay editable (Published edits
+ * fork a new forward draft; the live page is untouched until re-publish).
+ *
+ * Deny is decisive (forbidden() wins over any module's allow), but it is scoped
+ * to the studio-authored bundles and to the `update` op only, and it is checked
+ * against the SPECIFIC revision passed in (the studio edits the latest/pending
+ * revision — its state may differ from the published default). Users who bypass
+ * node access (administrators) are unaffected, as with all node access hooks.
+ */
+function aincient_pages_node_access(EntityInterface $node, string $op, AccountInterface $account): AccessResult {
+  return $node->bundle() === 'aincient_page'
+    ? _aincient_pages_editorial_access($node, $op)
+    : AccessResult::neutral();
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_access() for media.
+ *
+ * A global block is a `block` media entity under the SAME editorial workflow
+ * (DECISIONS 0138), so it gets the SAME read-only gate as a page node — else a
+ * block Under review / Archived would report editable and the studio would let
+ * an author change what a reviewer is approving.
+ */
+function aincient_pages_media_access(EntityInterface $media, string $op, AccountInterface $account): AccessResult {
+  return $media->bundle() === 'block'
+    ? _aincient_pages_editorial_access($media, $op)
+    : AccessResult::neutral();
+}
+
+/**
+ * The editorial read-only gate shared by page nodes and block media.
+ *
+ * Some moderation states are READ-ONLY: a `needs_review` / `archived` item cannot
+ * be edited in place — an edit would change what a reviewer is approving, or
+ * silently revive archived content. Resuming needs an explicit transition
+ * (reject / restore → Draft), a separate permission, not `update`. Draft and
+ * Published stay editable (Published edits fork a new forward draft). Deny is
+ * decisive and scoped to `update`, checked against the SPECIFIC revision passed
+ * in; entity-access bypass (administrators) is unaffected, as with all such hooks.
+ */
+function _aincient_pages_editorial_access(EntityInterface $entity, string $op): AccessResult {
+  if ($op !== 'update' || !$entity->hasField('moderation_state')) {
+    return AccessResult::neutral();
+  }
+  $state = (string) $entity->get('moderation_state')->value;
+  $readOnly = in_array($state, ['needs_review', 'archived'], TRUE);
+  // Vary the cache by the moderation state so the decision flips when the entity
+  // transitions (the access result is per-revision; the state field drives it).
+  return ($readOnly ? AccessResult::forbidden('AIncient: content is read-only in this editorial state.') : AccessResult::neutral())
+    ->addCacheableDependency($entity);
+}
+
+/**
+ * Implements hook_metatags_alter().
+ *
+ * The Presence editor lets an author pick (or upload) a media item for the Open
+ * Graph image, stored — like every other schema image — as a `media:<id>` token
+ * in `field_metatag` so it round-trips through the studio picker. External
+ * crawlers read og:image straight out of the HEAD, so resolve the token to an
+ * absolute, directly-fetchable URL as the tag is built. A raw URL (pasted
+ * directly, or any non-media value) is left untouched. Runs before Metatag's
+ * token replacement, so the resolved URL flows through the normal tag pipeline.
+ */
+function aincient_pages_metatags_alter(array &$metatags, array &$context): void {
+  if (empty($metatags['og_image']) || !is_string($metatags['og_image'])) {
+    return;
+  }
+  /** @var \Drupal\aincient_pages\EntityEmbedResolver $resolver */
+  $resolver = \Drupal::service('aincient_pages.embed_resolver');
+  $url = $resolver->absoluteUrl($metatags['og_image']);
+  if ($url !== NULL) {
+    $metatags['og_image'] = $url;
+  }
+}
+
+/**
+ * Implements hook_page_attachments_alter().
+ *
+ * Emit the site's one `<link rel="icon">`: the operator's favicon from the
+ * Globals studio (an `aincient_pages.identity` media token) when set, else the
+ * bundled default (images/favicon.ico, the Atelier mark — the same file
+ * /favicon.ico serves). Either way core's default link is dropped, so Drupal's
+ * droplet never shows on themed pages (sign-in, 403, admin). Core adds its
+ * favicon in hook_page_attachments (BareHtmlPageRenderer), which runs before
+ * this _alter, so the default link is present to replace here.
+ * Cache-tagged on the identity config so a re-upload/removal invalidates pages.
+ */
+function aincient_pages_page_attachments_alter(array &$attachments): void {
+  if (!\Drupal::hasService('aincient_pages.site_identity')) {
+    return;
+  }
+  // Tag every page on the identity config so uploading/removing a favicon busts
+  // the cache — including pages that rendered with the bundled default.
+  $attachments['#cache']['tags'][] = 'config:aincient_pages.identity';
+
+  /** @var array{href: string, type: string}|null $favicon */
+  $favicon = \Drupal::service('aincient_pages.site_identity')->faviconLink() ?? [
+    'href' => base_path() . \Drupal::service('extension.list.module')->getPath('aincient_pages') . '/images/favicon.ico',
+    'type' => 'image/x-icon',
+  ];
+  // Drop core's default favicon so the page carries exactly one rel="icon".
+  foreach ($attachments['#attached']['html_head_link'] ?? [] as $i => $link) {
+    if (($link[0]['rel'] ?? NULL) === 'icon') {
+      unset($attachments['#attached']['html_head_link'][$i]);
+    }
+  }
+  $attachments['#attached']['html_head_link'][][] = [
+    'rel' => 'icon',
+    'href' => $favicon['href'],
+    'type' => $favicon['type'],
+  ];
+}
+
+/**
+ * Implements hook_ENTITY_TYPE_delete() for node.
+ *
+ * The identity's site-information page slots (front/403/404) hold
+ * `entity:node:<id>` tokens that SiteInformationOverrider resolves to
+ * system.site paths on every request — a token left pointing at a deleted node
+ * would send the front page to a 404. Clear any slot that referenced the
+ * deleted node so the shipped system.site default shows through again.
+ */
+function aincient_pages_node_delete(EntityInterface $node): void {
+  $config = \Drupal::configFactory()->getEditable(SiteIdentity::CONFIG);
+  $site = $config->get('site') ?: [];
+  $token = 'entity:node:' . $node->id();
+  $changed = FALSE;
+  foreach (['front', 'page_403', 'page_404'] as $key) {
+    if (($site[$key] ?? '') === $token) {
+      $site[$key] = '';
+      $changed = TRUE;
+    }
+  }
+  if ($changed) {
+    $config->set('site', $site)->save();
+  }
+}
+
+/**
+ * Implements hook_form_FORM_ID_alter() for system_site_information_settings.
+ *
+ * Core's raw form edits (and displays) the UNOVERRIDDEN system.site, but on
+ * this site the effective values come from the brand identity via
+ * SiteInformationOverrider — so anything saved here is shadowed the moment the
+ * identity sets the same key. The form stays functional (it edits the shipped
+ * defaults, the fallback for empty identity fields); this just says so, for
+ * anyone who jailbreaks into the Drupal admin.
+ */
+function aincient_pages_form_system_site_information_settings_alter(array &$form): void {
+  \Drupal::messenger()->addWarning(t('Site details, the front page and the error pages are managed in the console (Site → Globals). Values saved on this form are only the fallback defaults — a value set in the console overrides them at runtime.'));
+}
+
+/**
+ * Implements hook_pathauto_is_alias_reserved().
+ *
+ * Keeps the flat page namespace off the reserved words in {@see ReservedAliases}.
+ * With the '/pages/' prefix dropped, a page alias is a single root segment (e.g.
+ * '/about'), one word away from shadowing a reserved namespace — Drupal's
+ * inbound alias processor rewrites the request path before the router runs, so
+ * an alias equal to a real path wins. Returning TRUE makes pathauto suffix the
+ * alias ('aincient' → 'aincient-0') instead. Route and file/dir collisions are
+ * already handled upstream by pathauto itself (AliasUniquifier::isRoute); this
+ * only adds the un-routed machine namespaces. Manually-entered aliases are
+ * caught separately by the ReservedAlias validation constraint below.
+ */
+function aincient_pages_pathauto_is_alias_reserved(string $alias, string $source, string $langcode): bool {
+  return ReservedAliases::match($alias) !== NULL;
+}
+
+/**
+ * Implements hook_entity_base_field_info_alter().
+ *
+ * The pathauto hook only guards auto-generated aliases; a manually-entered one
+ * (the node form's URL-alias field, or a REST write) never runs through it. Add
+ * the ReservedAlias constraint to the node 'path' field so a hand-typed
+ * '/aincient/…' is rejected with a clear message instead of silently shadowing
+ * the namespace. Entity-wide (every node bundle): no content of any type should
+ * squat a reserved namespace, and altering the base field is the only place the
+ * shared 'path' field is reachable (bundle alters see base-field overrides, not
+ * the base field itself).
+ */
+function aincient_pages_entity_base_field_info_alter(array &$fields, EntityTypeInterface $entity_type): void {
+  if ($entity_type->id() === 'node' && isset($fields['path'])) {
+    $fields['path']->addConstraint('AincientReservedAlias');
+  }
+}
+
+/**
+ * Implements hook_config_ignore_settings_alter().
+ *
+ * Page kinds are SITE-OWNED governance config (plans/byo-components.md §6.6):
+ * the appliance re-asserts config/sync on every boot, so anything a human tunes
+ * in the console must be fenced from config:import or the next restart reverts
+ * it. Injected in code (not the config_ignore settings file) so the fence ships
+ * with the module — the same rule a pack's validated `owns:` patterns will ride
+ * later (W7).
+ */
+function aincient_pages_config_ignore_settings_alter(array &$settings): void {
+  $settings[] = 'aincient_pages.page_kind.*';
+  $settings[] = 'aincient_pages.site_constraint';
+}
+
+/**
+ * Implements hook_modules_installed().
+ *
+ * A section stored as `unresolved:<name>` (its module was missing at the
+ * 0.30.0 rewrite) gets its full id back once a module provides the name
+ * (DECISIONS 0536, failure modes S6.3). A no-op on a site with none.
+ */
+function aincient_pages_modules_installed(array $modules, bool $is_syncing): void {
+  if (in_array('aincient_pages', $modules, TRUE)) {
+    return;
+  }
+  \Drupal::service('aincient_pages.component_id_rewrite')->resolveAfterInstall();
+}

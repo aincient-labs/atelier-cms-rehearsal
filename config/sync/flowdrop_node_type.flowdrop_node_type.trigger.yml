@@ -1,0 +1,78 @@
+uuid: 029323c3-3121-49fd-8439-8694deb1e399
+langcode: en
+status: true
+dependencies:
+  module:
+    - flowdrop_trigger
+_core:
+  default_config_hash: Q39lYz1Y5x9tKyWjJzf6p7Bnt4q6Ablgw-TdXET7tGA
+id: trigger
+label: Trigger
+description: 'Start workflow on events (entity changes, user actions, form submissions, cron, etc.)'
+category: inputs
+icon: 'mdi:flash-outline'
+plugin_version: 2.2.0
+enabled: true
+parameters:
+  event:
+    configurable: false
+    connectable: true
+    exposed_by_default: true
+    required: true
+    when_missing: skip
+  variant:
+    configurable: false
+    connectable: false
+    required: false
+    default: start
+outputs:
+  actor:
+    exposed: true
+    exposed_by_default: false
+  changed_fields:
+    exposed: true
+    exposed_by_default: false
+  cron:
+    exposed: true
+    exposed_by_default: false
+  data:
+    exposed: true
+  entity:
+    exposed: true
+    exposed_by_default: false
+  form:
+    exposed: true
+    exposed_by_default: false
+  form_id:
+    exposed: true
+    exposed_by_default: false
+  form_state:
+    exposed: true
+    exposed_by_default: false
+  form_values:
+    exposed: true
+    exposed_by_default: false
+  is_new:
+    exposed: true
+    exposed_by_default: false
+  original:
+    exposed: true
+    exposed_by_default: false
+  ref:
+    exposed: true
+    exposed_by_default: false
+  user:
+    exposed: true
+    exposed_by_default: false
+tags: {  }
+executor_plugin: 'flowdrop_trigger:trigger'
+visual_type: terminal
+supported_visual_types:
+  - default
+  - simple
+  - terminal
+unified_input_exposed: false
+unified_output_exposed: false
+tool_exposed: false
+confirmation: {  }
+reserved_port_exposure: {  }

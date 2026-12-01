@@ -1,0 +1,69 @@
+{
+  "$description": "REFERENCE tier — what a colour IS (DECISIONS 0438; Monograph app tier 0500/0501). Named by pigment + lightness step (OKLCH L × 100). Values are the website's own Monograph palette (apps/website/DESIGN.md). Nothing outside the system tier may use these; a theme overrides them.",
+  "ref": {
+    "color": {
+      "$type": "color",
+      "paper": {
+        "$description": "Light grounds: paper, the well (the one tinted surface), the hairline.",
+        "100": { "$value": "oklch(1 0 0)" },
+        "96": { "$value": "oklch(0.958 0.007 89)" },
+        "90": { "$value": "oklch(0.901 0.007 89)" }
+      },
+      "ink": {
+        "$description": "Light-mode inks: ink (headings, primary fills, strong rules), soft ink (hover on ink fills).",
+        "16": { "$value": "oklch(0.159 0 0)" },
+        "29": { "$value": "oklch(0.289 0 0)" }
+      },
+      "graphite": {
+        "$description": "Light-mode greys: caption grey (AA on paper and well), the placeholder grey.",
+        "64": { "$value": "oklch(0.635 0.010 78)" },
+        "50": { "$value": "oklch(0.50 0 0)" }
+      },
+      "night": {
+        "$description": "Dark grounds: paper, the well, the hairline.",
+        "29": { "$value": "oklch(0.286 0.006 78)" },
+        "22": { "$value": "oklch(0.218 0.004 85)" },
+        "18": { "$value": "oklch(0.178 0.003 68)" }
+      },
+      "bone": {
+        "$description": "Dark-mode inks: ink, soft ink, caption grey, the placeholder grey.",
+        "96": { "$value": "oklch(0.956 0.006 85)" },
+        "86": { "$value": "oklch(0.859 0.011 82)" },
+        "70": { "$value": "oklch(0.701 0.013 80)" },
+        "53": { "$value": "oklch(0.527 0.012 77)" }
+      },
+      "cinnabar": {
+        "$description": "The mark's colour. In the app it lives in the mark only (0501): never a highlight, fill or focus.",
+        "56": { "$value": "oklch(0.560 0.165 34)" }
+      },
+      "moss": {
+        "$description": "Live / passing — state only, a square beside words (Law 02).",
+        "71": { "$value": "oklch(0.713 0.072 154)" },
+        "53": { "$value": "oklch(0.528 0.089 153)" }
+      },
+      "ochre": {
+        "$description": "Waiting / changes not published — state only.",
+        "74": { "$value": "oklch(0.740 0.118 80)" },
+        "56": { "$value": "oklch(0.561 0.112 76)" }
+      },
+      "brick": {
+        "$description": "Errors, blocked, destructive. In the app red only means something is wrong (0501).",
+        "70": { "$value": "oklch(0.700 0.123 33)" },
+        "51": { "$value": "oklch(0.505 0.149 31)" }
+      },
+      "umber": {
+        "$description": "Shadow ink, for what sits above the page only (dialogs, drawers, menus).",
+        "30": { "$value": "oklch(0.30 0.010 60)" },
+        "12": { "$value": "oklch(0.12 0.010 60)" }
+      },
+      "chalk": {
+        "$description": "A cool white — the mark's ring on a dark ground only.",
+        "97": { "$value": "oklch(0.97 0.005 290)" }
+      },
+      "coral": { "$description": "The mark's spectrum, band 1.", "66": { "$value": "oklch(0.66 0.21 27)" } },
+      "amber": { "$description": "The mark's spectrum, band 2.", "78": { "$value": "oklch(0.78 0.17 70)" } },
+      "mint": { "$description": "The mark's spectrum, band 3.", "74": { "$value": "oklch(0.74 0.17 163)" } },
+      "violet": { "$description": "The mark's spectrum, band 4.", "58": { "$value": "oklch(0.58 0.21 292)" } }
+    }
+  }
+}

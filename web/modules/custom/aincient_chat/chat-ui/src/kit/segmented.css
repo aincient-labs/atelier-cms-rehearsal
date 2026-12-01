@@ -1,0 +1,34 @@
+/*
+ * kit · SegmentedControl · Tabs list (segmented.tsx, tabs.tsx) — the kit's one multi-choice chrome: a recessed track, the active option filled ink.
+ *
+ * Extracted from styles.css unchanged (plans/studio-modules.md, "the kit, for
+ * real"): the class names are the contract, so markup that still writes them by
+ * hand keeps working while call sites move to the component. System tokens only
+ * (studio-css.test.ts rule 4). Loaded through kit.css, BEFORE styles.css, so a
+ * feature rule of equal specificity still overrides the kit — never the reverse.
+ */
+/* Segmented control — the kit's ONLY multi-choice chrome (filters, views,
+   toggles). One hairline track, square; the active option is filled INK with
+   paper text (Monograph app tier, DECISIONS 0500/0501 — ink is the one
+   highlight, so the fill no longer competes with a pigment). */
+.ain-seg {
+  display: flex; gap: 2px; padding: 2px;
+  height: var(--ain-size-control-md); box-sizing: border-box;
+  border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
+  background: transparent;
+}
+/* inline-flex + centre: the label sits in the middle of the track whatever
+   padding a feature adds (0517 fixed the height, not the padding). */
+.ain-seg__btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: 1; border: 0; background: transparent; border-radius: 0;
+  font: inherit; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); padding: 0 8px; cursor: pointer;
+  white-space: nowrap;
+  transition: background .1s, color .1s;
+}
+.ain-seg__btn:hover { color: var(--ain-color-text); }
+.ain-seg__btn:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+.ain-seg__btn[aria-pressed="true"],
+.ain-seg__btn[aria-selected="true"] {
+  background: var(--ain-color-accent); color: var(--ain-color-on-accent); font-weight: 500;
+}

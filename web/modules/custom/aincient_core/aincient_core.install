@@ -1,0 +1,764 @@
+<?php
+
+/**
+ * @file
+ * Install/update hooks for AIncient Core.
+ */
+
+declare(strict_types=1);
+
+use Symfony\Component\Yaml\Yaml;
+
+/**
+ * Implements hook_schema().
+ *
+ * THE STORE IS OURS NOW. Atelier used to write its usage rows into
+ * `ai_metering_usage` and depend on that module being installed for the console
+ * footer and the usage dashboard to have anything to read. What the dependency
+ * actually bought was a table and an INSERT: every other part of it — the cost
+ * estimator that priced an unknown model at $0.00 and said nothing, the Views
+ * dashboard that groups by uid and month and has no notion of a call site, the
+ * LiteLLM pricing sync — had already been replaced or refused. Carrying a contrib
+ * module, its config, its permissions and its routes to obtain one CREATE TABLE
+ * is a dependency that costs more than it gives.
+ *
+ * NO QUOTA TABLE, DELIBERATELY. Contrib paired the log with
+ * `ai_metering_quota`: a per-user monthly token budget, per-role defaults and an
+ * alert at a threshold percentage. None of it ever fired here. The enforcement
+ * point was `hook_ai_metering_quota_exceeded`, invoked only from a subscriber to
+ * a `drupal/ai` event that nothing has dispatched since Atelier moved onto its
+ * own inference seams — so the budget form accepted a number, the row counted
+ * up, and no call was ever refused. A control that accepts a value it will never
+ * apply is worse than a missing one: it tells an operator they are protected.
+ * When Atelier wants budgets it will build them at the seam that can actually
+ * stop a call, and this table is the ledger they would read.
+ *
+ * NO `provider_type`, NO `status`. Both were single-valued in practice.
+ * `provider_type` existed to mark local models free, but it keyed on `drupal/ai`
+ * plugin ids that no longer exist here and the recorder wrote the literal
+ * 'cloud' for every row; `status` was written 'completed' and never anything
+ * else, because a row is only written after a call has returned. Columns that
+ * hold one value are a filter axis that always answers "all of them", and an
+ * index on them (contrib indexed `provider_type`) is a page of the table that
+ * points at the whole table.
+ *
+ * `context_id` is 64 rather than contrib's 36. It no longer holds a run UUID: it
+ * holds the CALL-SITE TAG (`aincient_agent_turn`, `aincient_flows_simple_chat`,
+ * …), which is the axis Atelier's dashboard is built around, and a truncation at
+ * 36 would silently merge two tags that share a prefix.
+ */
+function aincient_core_schema(): array {
+  $schema['aincient_ai_usage'] = [
+    'description' => 'One row per completed AI inference call: who, what model, how many tokens, what it cost.',
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'uid' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+        'description' => 'The account the call was made for. 0 means anonymous or a cron/CLI context — an answer, not a gap.',
+      ],
+      'timestamp' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+        'description' => 'Request time, seconds. One agent turn writes several rows in one second — order by id too.',
+      ],
+      'provider_id' => [
+        'type' => 'varchar',
+        'length' => 64,
+        'not null' => TRUE,
+        'default' => '',
+        'description' => 'The adapter that served the call (anthropic, gemini, openai_compatible, …).',
+      ],
+      'model_id' => [
+        'type' => 'varchar',
+        'length' => 128,
+        'not null' => TRUE,
+        'default' => '',
+        'description' => 'The model as RESOLVED, never as requested — a rate is looked up by this string.',
+      ],
+      'operation' => [
+        'type' => 'varchar',
+        'length' => 64,
+        'not null' => TRUE,
+        'default' => '',
+        'description' => 'One of UsageRecorder::OPERATION_* (chat, text_to_image, image_to_image).',
+      ],
+      'input_tokens' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+        'description' => 'Everything charged at or above the input rate: prompt tokens plus cache WRITES (billed at a premium, broken out again in token_details).',
+      ],
+      'output_tokens' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+        'description' => 'Completion tokens, thinking tokens included (providers bill both as output).',
+      ],
+      'cached_tokens' => [
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+        'description' => 'Cache READ tokens, a SUBSET of input_tokens — summing the two double-counts them.',
+      ],
+      'cost_usd' => [
+        'type' => 'numeric',
+        'precision' => 12,
+        'scale' => 8,
+        'not null' => FALSE,
+        'default' => NULL,
+        'description' => 'What ModelPricing charged, in USD; NULL when the call could not be priced in full, 0 only for a `free` model. DECIMAL(12,8) because a haiku call can cost less than a millionth of a dollar.',
+      ],
+      'context_id' => [
+        'type' => 'varchar',
+        'length' => 64,
+        'not null' => FALSE,
+        'default' => NULL,
+        'description' => 'The call-site tag (see UsageRecorder::TAG_*), or NULL when the caller supplied none.',
+      ],
+      'token_details' => [
+        'type' => 'blob',
+        'not null' => FALSE,
+        'description' => 'JSON breakdown the columns cannot hold, incl. usage_reported — which separates "free call" from "no accounting filed".',
+      ],
+    ],
+    'primary key' => ['id'],
+    'indexes' => [
+      // ONE INDEX, AND IT IS THE ONLY ONE ANY READER USES. Every query in
+      // {@see \Drupal\aincient_core\Usage\UsageQuery} narrows by period first
+      // and nothing else — there is not a single WHERE on uid, provider_id,
+      // model_id or context_id anywhere on the read side. Those four columns are
+      // GROUP BY keys and selected output, which a btree does not help: they hold
+      // a handful of distinct values across the whole table, so the planner
+      // declines to use such an index even when it is the only one offered.
+      //
+      // `id` is the second column rather than a bare `timestamp` because the
+      // pager and the export both order by (timestamp, id) — the column is
+      // second-resolution and one agent turn writes several rows inside one
+      // second, so ordering by timestamp alone leaves their order to the engine.
+      // A non-unique btree on `timestamp` cannot supply that tiebreak, so the
+      // planner puts an Incremental Sort on top of the range scan; carrying `id`
+      // in the index turns that into a plain Index Only Scan Backward, in both
+      // directions, with the sort node gone. (Measured on PostgreSQL 16 over
+      // 200k synthetic rows, several sharing each second.)
+      //
+      // WHAT THIS INDEX DOES NOT FIX: the four dashboard aggregates. Those match
+      // every row in the period and sum four columns, so a selective period gets
+      // an index scan and a wide one gets — correctly — a parallel seq scan. No
+      // index shape changes that; the lever there is a rollup table or a shorter
+      // cache life, not more indexes. `COUNT(*)` alone does stay index-only, but
+      // only while the period is selective.
+      //
+      // FOUR INDEXES WERE DROPPED HERE ({@see aincient_core_update_11008()}), one
+      // of them (`uid_timestamp`) serving `byEditor()`, which was deleted with the
+      // per-editor table. This table takes one INSERT per AI call and several per
+      // agent turn, so an index with no reader is not free documentation — it is
+      // write amplification on the hot path.
+      'timestamp_id' => ['timestamp', 'id'],
+    ],
+  ];
+
+  $schema['aincient_demo_content'] = aincient_core_demo_content_table();
+
+  $schema['aincient_search_chunk'] = [
+    'description' => 'Keyword-search rows, one per section of a searchable text, tagged by source (docs today; site content later). See SearchIndex.',
+    'fields' => [
+      'id' => ['type' => 'serial', 'unsigned' => TRUE, 'not null' => TRUE],
+      'source' => [
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+        'default' => '',
+        'description' => 'Which corpus the row belongs to, e.g. docs.',
+      ],
+      'ref' => [
+        'type' => 'varchar',
+        'length' => 255,
+        'not null' => TRUE,
+        'default' => '',
+        'description' => 'The item within the source, e.g. a docs page slug.',
+      ],
+      'title' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'default' => ''],
+      'heading' => ['type' => 'varchar', 'length' => 255, 'not null' => TRUE, 'default' => ''],
+      'url' => ['type' => 'varchar', 'length' => 512, 'not null' => TRUE, 'default' => ''],
+      'body' => ['type' => 'text', 'size' => 'big', 'not null' => FALSE],
+    ],
+    'primary key' => ['id'],
+    'indexes' => [
+      'source_ref' => ['source', 'ref'],
+    ],
+  ];
+  return $schema;
+}
+
+/**
+ * Add the model-profile keys to `aincient_core.model_roles`.
+ *
+ * The role bindings used to store only what the operator's tier RESOLVED to,
+ * never which tier it was. That made the intent unrecoverable: a configured site
+ * could only describe itself as "Custom", and a refreshed recommendations
+ * document had nothing to re-resolve, so bindings stayed frozen at whatever the
+ * tier meant on the day it was chosen.
+ *
+ * Existing sites get the keys empty, i.e. Custom — the honest answer. We cannot
+ * infer which tier produced bindings after the fact, and guessing would risk a
+ * later refresh moving models the operator chose deliberately. They land back in
+ * auto mode the next time they pick a tier.
+ */
+function aincient_core_update_11001(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_core.model_roles');
+  if ($config->get('profile') === NULL) {
+    $config->set('profile', '');
+  }
+  if ($config->get('profile_updated') === NULL) {
+    $config->set('profile_updated', '');
+  }
+  $config->save();
+}
+
+/**
+ * Create the empty `aincient_core.model_preferences` object.
+ *
+ * Config in `config/install` only lands on a FRESH install, so an existing site
+ * would otherwise carry no such object at all. The resolver copes — a missing
+ * object reads as "declares nothing" — but an operator can't declare anything
+ * into a config object that isn't there, and `drush config:set` on a nonexistent
+ * object is a poor way to find that out.
+ *
+ * Created empty, which is exactly the pre-upgrade behaviour: no exclusions, no
+ * preferences, the curated document deciding everything as before.
+ */
+function aincient_core_update_11002(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_core.model_preferences');
+  if ($config->get('avoid') === NULL) {
+    $config->set('avoid', []);
+  }
+  if ($config->get('prefer') === NULL) {
+    $config->set('prefer', []);
+  }
+  $config->save();
+}
+
+/**
+ * Move provider credentials off the `ai_provider_*` config that is about to go.
+ *
+ * The six `drupal/ai` provider modules are uninstalled in this release, and a
+ * module uninstall deletes its config objects. Those objects held a POINTER —
+ * `ai_provider_<id>.settings: api_key` naming a Key entity — that the inference
+ * path once read before falling back to the State key `aincient.<id>_api_key`.
+ * (That config branch has since been deleted; State is now the only store the
+ * registry reads besides the environment — DECISIONS 0341.) On every install
+ * onboarded since 2026-07-06 the pointer and the State key resolve to the same
+ * value, so the State key alone would do; on an older one, wired to a Key entity
+ * backed by anything else, deleting the pointer silently unbinds a working key.
+ * So resolve the pointer NOW, while the config still exists, and write the VALUE
+ * to the durable State key.
+ *
+ * Endpoints get the same treatment: Ollama's `host_name` and the
+ * OpenAI-compatible `endpoint` are equally load-bearing and equally about to be
+ * deleted.
+ *
+ * Never overwrites a State value that is already set — that one is the
+ * operator's current answer, and the config pointer may be older.
+ */
+function aincient_core_update_11003(): void {
+  $state = \Drupal::state();
+  $configFactory = \Drupal::configFactory();
+  $keyStorage = \Drupal::entityTypeManager()->getStorage('key');
+
+  foreach (['anthropic', 'mistral', 'nanobanana', 'ollama', 'openai', 'openrouter'] as $providerId) {
+    $settings = $configFactory->get('ai_provider_' . $providerId . '.settings');
+
+    $stateKey = 'aincient.' . $providerId . '_api_key';
+    if (trim((string) $state->get($stateKey, '')) === '') {
+      $keyId = (string) $settings->get('api_key');
+      if ($keyId !== '') {
+        try {
+          $value = (string) ($keyStorage->load($keyId)?->getKeyValue() ?? '');
+        }
+        catch (\Throwable) {
+          // A Key entity whose provider can no longer read its store is a key we
+          // could not have used anyway; leave State empty and let the operator
+          // reconnect rather than write an empty credential over nothing.
+          $value = '';
+        }
+        if ($value !== '') {
+          $state->set($stateKey, $value);
+        }
+      }
+    }
+
+    $endpointKey = 'aincient.' . $providerId . '_endpoint';
+    if (trim((string) $state->get($endpointKey, '')) === '') {
+      foreach (['endpoint', 'host_name'] as $key) {
+        $endpoint = trim((string) $settings->get($key));
+        if ($endpoint !== '') {
+          $state->set($endpointKey, $endpoint);
+          break;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Install the `aincient_core.pricing` rate table on existing sites.
+ *
+ * Config in `config/install` only lands on a FRESH install, and an existing site
+ * with no such object prices nothing: every call would be reported as unpriced
+ * and recorded at $0.00 — the exact failure the object exists to end. Unlike the
+ * empty-by-default objects above, this one has to arrive WITH ITS CONTENTS.
+ *
+ * Read from the shipped file rather than restated here, so the rates have one
+ * home and an update hook can never drift from what a fresh install gets. An
+ * object that already exists is left alone: it may carry an operator's own
+ * corrections, and a release must not silently overwrite a rate someone fixed.
+ */
+function aincient_core_update_11005(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_core.pricing');
+  if ($config->get('models') !== NULL) {
+    return;
+  }
+
+  $file = \Drupal::service('extension.list.module')->getPath('aincient_core')
+    . '/config/install/aincient_core.pricing.yml';
+  $shipped = Yaml::parseFile($file);
+  $config->set('models', $shipped['models'] ?? [])->save();
+}
+
+/**
+ * Grant `view aincient usage` to every role that had contrib's dashboard.
+ *
+ * Atelier's usage dashboard supersedes `ai_metering`'s and is gated on its OWN
+ * permission — reusing `view ai metering dashboard` would make this site's access
+ * control depend on a module we intend to drop, and dropping it would then
+ * silently open or close the report. But a new permission defaults to nobody, so
+ * on an existing site the replacement page would 403 for the very roles that
+ * could read the page it replaces: the operator upgrades and loses a report they
+ * had yesterday, with no error naming what happened.
+ *
+ * So the grant is derived from what each role already holds. Roles with contrib's
+ * permission get ours; roles without it are untouched, because this update must
+ * not widen access — only carry it across.
+ *
+ * `is_admin` roles are skipped: they hold every permission implicitly and writing
+ * one into their list would be a no-op that shows up as a config diff.
+ *
+ * HISTORICAL AS OF THE RELEASE THAT DROPPED `ai_metering`. The permission it reads
+ * from, `view ai metering dashboard`, no longer exists on any site, so this hook is
+ * now a no-op wherever it has not already run — a fresh install finds no role
+ * holding it and grants nothing. It is left exactly as shipped on purpose: an
+ * update hook is history, and rewriting one gives sites that already ran it a
+ * different outcome from sites that have not. Nothing is broken by the miss; a
+ * fresh install grants `view aincient usage` from `aincient_core.permissions.yml`
+ * and the role config that ships with it, not from here.
+ */
+function aincient_core_update_11006(): void {
+  $storage = \Drupal::entityTypeManager()->getStorage('user_role');
+  foreach ($storage->loadMultiple() as $role) {
+    /** @var \Drupal\user\RoleInterface $role */
+    if ($role->isAdmin() || !$role->hasPermission('view ai metering dashboard')) {
+      continue;
+    }
+    $role->grantPermission('view aincient usage');
+    $role->save();
+  }
+}
+
+/**
+ * Create the `aincient_ai_usage` table on existing sites.
+ *
+ * `hook_schema()` only runs on a FRESH install, so without this an upgraded site
+ * would have a recorder writing into a table that is not there. That failure is
+ * caught and logged rather than thrown ({@see
+ * \Drupal\aincient_core\Usage\UsageRecorder::record()}), which is the right
+ * behaviour for a bookkeeping fault mid-turn and exactly the wrong thing to rely
+ * on: every call would silently go unrecorded and the dashboard would report a
+ * site that apparently stopped spending money.
+ *
+ * The definition is READ FROM `aincient_core_schema()` rather than restated
+ * here, so a fresh install and an upgraded one cannot end up with two different
+ * tables of the same name — the kind of drift that only surfaces months later as
+ * a query that works on one site and not the next.
+ *
+ * NOTHING IS MIGRATED from `ai_metering_usage`. The old rows were written under
+ * a different meaning of several columns — `context_id` held nothing at all
+ * (0 non-null rows), the cost column carried $0.00 for calls that genuinely
+ * billed, because contrib's estimator priced what it did not know as free — so
+ * copying them across would import a spend figure that is known to be wrong and
+ * make it indistinguishable from rows that are right. A clean start says "the
+ * log begins here", which is an honest thing for a report to say. The old table
+ * is left in place by this hook; uninstalling `ai_metering` drops it.
+ */
+function aincient_core_update_11007(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('aincient_ai_usage')) {
+    return;
+  }
+  $schema->createTable('aincient_ai_usage', aincient_core_schema()['aincient_ai_usage']);
+}
+
+/**
+ * Reduce `aincient_ai_usage` to the one index its readers actually use.
+ *
+ * THE TABLE WAS INDEXED FOR QUERIES THAT DO NOT EXIST. It shipped with five
+ * indexes; the read side ({@see \Drupal\aincient_core\Usage\UsageQuery}) puts a
+ * WHERE on exactly one column, `timestamp`. `uid_timestamp` was written for
+ * `byEditor()`, which 0292 deleted along with the per-editor table. The three
+ * single-column indexes on `provider_id`, `model_id` and `context_id` never had a
+ * reader at all: those columns are grouped on, never filtered on, and each holds
+ * a handful of distinct values across the whole table — selectivity a planner
+ * will not use an index for.
+ *
+ * That is not a tidiness argument. One INSERT lands per AI call and several per
+ * agent turn, on the same request the operator is waiting on, and each index is
+ * another write. Four of the five were being maintained for nobody.
+ *
+ * `timestamp` is REPLACED by `(timestamp, id)` rather than kept. Both the pager
+ * and the CSV export order by (timestamp, id) deliberately — the column is
+ * second-resolution and one turn writes several rows inside one second, so
+ * timestamp alone leaves their relative order to the engine, which is a pager
+ * that can show one row twice and skip another. A non-unique btree on
+ * `timestamp` cannot supply the `id` tiebreak, so the planner sorts on top of the
+ * range scan; carrying `id` in the index removes that sort in both directions and
+ * costs nothing the export was not already paying for.
+ *
+ * Written index-by-index against the live schema rather than by dropping the
+ * table: the rows are the site's spend history, and 0291 already established
+ * that a usage log is not something this module recreates to change its shape.
+ * `indexExists()` guards each step so the hook is safe on a site installed fresh
+ * from the new {@see aincient_core_schema()} (nothing to drop, index already
+ * there) and on one upgraded from the old (everything to do).
+ */
+function aincient_core_update_11008(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('aincient_ai_usage')) {
+    // A site that has not run update_11007 has no table to reindex. That hook
+    // creates it from aincient_core_schema(), which already carries the index
+    // this one installs, so there is nothing to do here either way.
+    return;
+  }
+
+  foreach (['uid_timestamp', 'provider_id', 'model_id', 'context_id'] as $index) {
+    if ($schema->indexExists('aincient_ai_usage', $index)) {
+      $schema->dropIndex('aincient_ai_usage', $index);
+    }
+  }
+
+  if (!$schema->indexExists('aincient_ai_usage', 'timestamp_id')) {
+    $schema->addIndex(
+      'aincient_ai_usage',
+      'timestamp_id',
+      ['timestamp', 'id'],
+      aincient_core_schema()['aincient_ai_usage'],
+    );
+  }
+  // Dropped LAST, so the period queries are never left without an index to use
+  // partway through the hook.
+  if ($schema->indexExists('aincient_ai_usage', 'timestamp')) {
+    $schema->dropIndex('aincient_ai_usage', 'timestamp');
+  }
+}
+
+/**
+ * Resolve the Gemini credential pointer onto State before `gemini_provider` goes.
+ *
+ * The counterpart to {@see aincient_core_update_11003}, which did this for the
+ * six `ai_provider_*` modules but could not do it here: `gemini_provider` was
+ * still installed, so its config was still the live pointer and there was
+ * nothing to rescue yet. Now that module is being uninstalled too, and
+ * uninstalling takes `gemini_provider.settings` with it.
+ *
+ * That config is load-bearing in a way its module is not. `gemini_provider` is
+ * the one module that broke the `ai_provider_<id>.settings` convention: one
+ * config object, `gemini_provider.settings`, was the pointer for BOTH `gemini`
+ * and `nanobanana`. (The inference path's config-pointer branch that once read
+ * it has since been deleted — State is now the only store besides the
+ * environment, DECISIONS 0341 — but the migration still has to rescue the value
+ * before the config leaves.) Note 11003 listed `nanobanana` but read
+ * `ai_provider_nanobanana.settings`, which has not been that provider's pointer
+ * since the Key entities were unified; this hook reads the object that actually
+ * holds it.
+ *
+ * On a site connected through onboarding this is a no-op: `storeApiKey()` runs
+ * per key-group member, so both State keys are already written and the
+ * credential resolves through the same values either way. It matters for an
+ * install wired up before that — pointed at a Key entity backed by a file or an
+ * env provider, say — where deleting the pointer silently unbinds a working key.
+ *
+ * Never overwrites a State value that is already set: that one is the operator's
+ * current answer, and the config pointer may be older.
+ */
+function aincient_core_update_11009(): void {
+  $state = \Drupal::state();
+  $keyStorage = \Drupal::entityTypeManager()->getStorage('key');
+  $keyId = (string) \Drupal::configFactory()->get('gemini_provider.settings')->get('api_key');
+
+  if ($keyId === '') {
+    return;
+  }
+
+  try {
+    $value = (string) ($keyStorage->load($keyId)?->getKeyValue() ?? '');
+  }
+  catch (\Throwable) {
+    // A Key entity whose provider can no longer read its store is a key we
+    // could not have used anyway; leave State empty and let the operator
+    // reconnect rather than write an empty credential over nothing.
+    return;
+  }
+
+  if ($value === '') {
+    return;
+  }
+
+  // Both members of the Google key group, because both resolved through this
+  // one pointer and each falls back to its own State key once it is gone.
+  foreach (['gemini', 'nanobanana'] as $providerId) {
+    $stateKey = 'aincient.' . $providerId . '_api_key';
+    if (trim((string) $state->get($stateKey, '')) === '') {
+      $state->set($stateKey, $value);
+    }
+  }
+}
+
+/**
+ * Keep only rates an operator actually changed; the rest become suggestions.
+ *
+ * The shipped rate table moved out of `aincient_core.pricing` and into the
+ * module's `model-pricing.yml`, where it is a SUGGESTION rather than the answer
+ * (DECISIONS 0304 — a model reached through a proxy carries an alias only the
+ * operator can price). The config object is now the operator's own layer.
+ *
+ * An existing site has the old shipped rates sitting in that object, and leaving
+ * them would be a lie with consequences: every one would render as "set on this
+ * site", and the form's disagreement notice — the whole safeguard against a
+ * stale override outliving a correction — could never fire, because our
+ * suggestion would be compared against a copy of itself.
+ *
+ * So each entry is compared with the suggestion for the same `provider:model`.
+ * Identical on every RATE (not on note or checked date, which are ours to
+ * revise) means the operator never touched it: drop it and let the suggestion
+ * answer. Anything that differs is a real local decision and is kept, untouched,
+ * including its provenance.
+ */
+function aincient_core_update_11010(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_core.pricing');
+  $entries = (array) ($config->get('models') ?? []);
+  if ($entries === []) {
+    return;
+  }
+
+  $pricing = \Drupal::service('aincient_core.model_pricing');
+  $classes = ['input_per_mtok', 'output_per_mtok', 'cache_read_per_mtok', 'cache_write_per_mtok'];
+
+  $kept = [];
+  foreach ($entries as $entry) {
+    if (!is_array($entry)) {
+      continue;
+    }
+    $suggested = $pricing->suggestion(
+      (string) ($entry['provider'] ?? ''),
+      (string) ($entry['model'] ?? ''),
+    );
+    if ($suggested === NULL) {
+      // We suggest nothing for this model, so whatever is here is the only
+      // thing standing between it and being unpriced. Never dropped.
+      $kept[] = $entry;
+      continue;
+    }
+    $same = ((bool) ($entry['free'] ?? FALSE)) === ((bool) ($suggested['free'] ?? FALSE));
+    foreach ($classes as $class) {
+      $mine = $entry[$class] ?? NULL;
+      $ours = $suggested[$class] ?? NULL;
+      if ($mine === NULL xor $ours === NULL) {
+        $same = FALSE;
+      }
+      elseif ($mine !== NULL && abs((float) $mine - (float) $ours) > 0.0000001) {
+        $same = FALSE;
+      }
+    }
+    if (!$same) {
+      $kept[] = $entry;
+    }
+  }
+
+  $config->set('models', $kept)->save();
+}
+
+/**
+ * Install the private context store's ledger entity on existing sites.
+ *
+ * Fresh installs get it on module install; this brings existing installs up to
+ * date (the appliance converge path runs `drush updatedb`). No data migration —
+ * the store starts empty and only fills once an operator attaches an image.
+ */
+function aincient_core_update_11011(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if (!$manager->getEntityType('aincient_context_entry')) {
+    $type = \Drupal::entityTypeManager()->getDefinition('aincient_context_entry');
+    $manager->installEntityType($type);
+  }
+}
+
+/**
+ * The tracking table for studio demo content.
+ *
+ * A TABLE, NOT A BASE FIELD, because it has to tag entities we do not own: a
+ * studio's demo content is ordinary nodes and media, and a base field would mean
+ * altering `node` and `media` storage (and every other entity type a studio ever
+ * seeds) just to carry a flag. A side table keyed (entity_type, entity_id) tags
+ * anything, costs the owner's schema nothing, and disappears with this module
+ * (plans/studio-modules.md "Demo content", DECISIONS 0430).
+ *
+ * `entity_id` is a string although node and media ids are integers today: the
+ * key then also fits a UUID- or machine-name-keyed entity type without a schema
+ * change. Shared by hook_schema() and the update path so the two cannot drift.
+ */
+function aincient_core_demo_content_table(): array {
+  return [
+    'description' => 'Entities created as studio demo content, so "clear examples" can remove them.',
+    'fields' => [
+      'entity_type' => [
+        'type' => 'varchar',
+        'length' => 32,
+        'not null' => TRUE,
+        'description' => 'The entity type id of the tracked entity.',
+      ],
+      'entity_id' => [
+        'type' => 'varchar',
+        'length' => 128,
+        'not null' => TRUE,
+        'description' => 'The tracked entity id, as a string.',
+      ],
+      'studio' => [
+        'type' => 'varchar',
+        'length' => 64,
+        'not null' => TRUE,
+        'description' => 'The id of the studio whose demo content this is.',
+      ],
+      'created' => [
+        'type' => 'int',
+        'not null' => TRUE,
+        'default' => 0,
+        'description' => 'Unix timestamp of when the entity was tagged.',
+      ],
+    ],
+    'primary key' => ['entity_type', 'entity_id'],
+    'indexes' => [
+      // The only read besides a full clear: "everything this studio seeded".
+      'studio' => ['studio'],
+    ],
+  ];
+}
+
+/**
+ * Create the demo-content tracking table on existing sites.
+ *
+ * Fresh installs get it from hook_schema(); this brings existing installs up to
+ * date (the appliance converge path runs `drush updatedb`). Guarded with
+ * tableExists() so a re-run, or a site that already has it, is a no-op. The
+ * table starts empty: nothing already on a site is retroactively "demo".
+ */
+function aincient_core_update_11012(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('aincient_demo_content')) {
+    $schema->createTable('aincient_demo_content', aincient_core_demo_content_table());
+  }
+}
+
+/**
+ * Unpriced calls store a NULL cost instead of $0.00.
+ *
+ * A zero in `cost_usd` meant both "free" and "we had no rate", and every
+ * surface that showed it — the console footer above all — presented the
+ * second as a price. Existing zero rows with real tokens become NULL unless the
+ * rate table marks that model `free` today; that is the same test the usage
+ * dashboard already applied to tell the two apart.
+ */
+function aincient_core_update_11013(): void {
+  $database = \Drupal::database();
+  $schema = $database->schema();
+  if (!$schema->tableExists('aincient_ai_usage')) {
+    return;
+  }
+  $schema->changeField('aincient_ai_usage', 'cost_usd', 'cost_usd', aincient_core_schema()['aincient_ai_usage']['fields']['cost_usd']);
+
+  $pricing = \Drupal::service('aincient_core.model_pricing');
+  $models = $database->query('SELECT DISTINCT [provider_id], [model_id] FROM {aincient_ai_usage} WHERE [cost_usd] = 0 AND ([input_tokens] + [output_tokens]) > 0')->fetchAll();
+  foreach ($models as $model) {
+    $rate = $pricing->rate((string) $model->provider_id, (string) $model->model_id);
+    if ($rate !== NULL && ($rate['free'] ?? FALSE)) {
+      continue;
+    }
+    $database->update('aincient_ai_usage')
+      ->expression('cost_usd', 'NULL')
+      ->condition('provider_id', $model->provider_id)
+      ->condition('model_id', $model->model_id)
+      ->condition('cost_usd', 0)
+      ->where('([input_tokens] + [output_tokens]) > 0')
+      ->execute();
+  }
+}
+
+/**
+ * Uninstalls the site-builder admin screens the appliance no longer ships.
+ *
+ * Field UI, Menu UI, Contextual links, RIFT UI and CSV serialization left
+ * config/sync in 0.25.0 (umbrella DECISIONS 0509). They are also listed in the
+ * appliance's `config_exclude_modules`, so an owner who re-enables one keeps it
+ * across updates. That exclusion is why this hook exists: config import never
+ * uninstalls an excluded module that is still enabled, so without it no
+ * existing site would lose them. updatedb runs before config:import in
+ * converge, so this runs once per site and the import then has nothing to do.
+ *
+ * One module at a time, never taking dependents with it: a module the owner
+ * added that needs one of these keeps it, and the update output names it.
+ */
+function aincient_core_update_11014(): string {
+  $installer = \Drupal::service('module_installer');
+  $handler = \Drupal::moduleHandler();
+  $removed = $kept = [];
+  foreach (['rift_ui', 'field_ui', 'menu_ui', 'contextual', 'csv_serialization'] as $module) {
+    if (!$handler->moduleExists($module)) {
+      continue;
+    }
+    // uninstall(…, FALSE) does NOT check dependents — it removes the module
+    // and leaves them broken — so the check is ours. Re-read the list each
+    // time: an earlier uninstall in this loop changes who still needs what.
+    $required_by = \Drupal::service('extension.list.module')->reset()->get($module)->required_by;
+    if (array_filter(array_keys($required_by), [$handler, 'moduleExists'])) {
+      $kept[] = $module;
+      continue;
+    }
+    $installer->uninstall([$module], FALSE);
+    $removed[] = $module;
+  }
+  $message = $removed ? 'Uninstalled: ' . implode(', ', $removed) . '.' : 'Nothing to uninstall.';
+  if ($kept) {
+    $message .= ' Kept, another installed module needs them: ' . implode(', ', $kept) . '.';
+  }
+  return $message;
+}
+
+/**
+ * Create the `aincient_search_chunk` table on existing sites (docs search).
+ *
+ * The definition is read from aincient_core_schema() so fresh and upgraded
+ * sites get the same table. The docs are indexed on the first search
+ * (SearchIndex::ensureDocsIndexed()), not here.
+ */
+function aincient_core_update_11015(): void {
+  $schema = \Drupal::database()->schema();
+  if ($schema->tableExists('aincient_search_chunk')) {
+    return;
+  }
+  $schema->createTable('aincient_search_chunk', aincient_core_schema()['aincient_search_chunk']);
+}

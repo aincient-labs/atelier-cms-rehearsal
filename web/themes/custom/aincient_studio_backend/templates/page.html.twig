@@ -1,0 +1,83 @@
+{#
+/**
+ * @file
+ * Studio Backend — the GitHub-settings layout: a fixed left sidebar (brand +
+ * curated section nav + account) beside a scrolling main column.
+ *
+ * sb_nav / sb_home_url / sb_user are built in
+ * aincient_studio_backend_preprocess_page().
+ *
+ * The brand mark is inlined (not <img>) so it follows the --ain-* tokens: the
+ * Atelier CMS mark (DECISIONS 0495) — the cinnabar stripe (--ain-mark-pigment,
+ * the only cinnabar in the app, 0501) with the A knocked in, and two viewfinder
+ * corners in --ain-mark-ring. Master: umbrella brand/masters/atelier-mark-32-*;
+ * the console's AtelierMark (chat-ui/src/kit/icons.tsx) is the same paths.
+ #}
+<div class="sb-shell">
+  <aside class="sb-sidebar">
+    {# The aside paints the full-height column; this inner wrapper is the
+       sticky, viewport-pinned part (see .sb-sidebar__inner). #}
+    <div class="sb-sidebar__inner">
+    <a href="{{ sb_home_url }}" class="sb-brand" title="{{ 'Administration home'|t }}">
+      <span class="sb-brand__mark" aria-hidden="true">
+        <svg viewBox="-9 -9 128.72 128.72" role="img" aria-label="Atelier CMS">
+          <path fill="var(--ain-mark-pigment, #c2452a)" d="M65.328 5.665 L5.562 105.298 L45.635 105.358 L105.299 5.562 Z" />
+          <path fill="#ffffff" fill-rule="evenodd" d="M56.151 30.981 L52.559 30.981 L34.183 77.371 L28.978 79.098 L28.978 80.143 L43.042 80.143 L43.042 79.098 L36.711 77.474 L42.648 62.220 L59.988 62.220 L64.826 73.258 L70.629 63.552 Z M43.539 59.929 L50.803 41.264 L58.984 59.929 Z" />
+          <path fill="none" stroke="var(--ain-mark-ring, currentColor)" stroke-width="4" stroke-linecap="square" d="M-0.44 19.56 V-0.44 H19.56" />
+          <path fill="none" stroke="var(--ain-mark-ring, currentColor)" stroke-width="4" stroke-linecap="square" d="M111.30 91.30 V111.30 H91.30" />
+        </svg>
+      </span>
+      <span class="sb-brand__label">System</span>
+    </a>
+
+    {% if sb_console_url %}
+      <a href="{{ sb_console_url }}" class="sb-console">
+        <span class="sb-console__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 5.5 7 12l6.5 6.5"/><path d="M7 12h13"/></svg>
+        </span>
+        <span class="sb-console__label">{{ 'Console'|t }}</span>
+      </a>
+    {% endif %}
+
+    <nav class="sb-nav" aria-label="{{ 'Backend sections'|t }}">
+      {% for item in sb_nav %}
+        <a href="{{ item.url }}" class="sb-nav__link{{ item.active ? ' is-active' }}"{{ item.active ? ' aria-current="page"' }}>
+          <span class="sb-nav__icon" aria-hidden="true">
+            {% if item.key == 'people' %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 6.2a3 3 0 0 1 0 5.6"/><path d="M17.5 14.5a5.5 5.5 0 0 1 3 4.5"/></svg>
+            {% elseif item.key == 'metering' %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4"/><path d="M4 20h16"/><rect x="7" y="12" width="3" height="5"/><rect x="12" y="8" width="3" height="9"/><rect x="17" y="5" width="3" height="12"/></svg>
+            {% elseif item.key == 'metering_settings' %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h9"/><path d="M18 8h1"/><circle cx="16" cy="8" r="2"/><path d="M5 16h3"/><path d="M12 16h7"/><circle cx="10" cy="16" r="2"/></svg>
+            {% elseif item.key == 'mail' %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/></svg>
+            {% elseif item.key == 'language' %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+            {% else %}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9h-9z"/><path d="M12 3v9"/><path d="M12 3a9 9 0 0 1 8.5 6"/></svg>
+            {% endif %}
+          </span>
+          <span class="sb-nav__label">{{ item.label }}</span>
+        </a>
+      {% endfor %}
+    </nav>
+
+    {% if sb_user %}
+      <div class="sb-account">
+        <a href="{{ sb_user.url }}" class="sb-account__name">{{ sb_user.name }}</a>
+        <a href="{{ sb_user.logout }}" class="sb-account__logout">{{ 'Sign out'|t }}</a>
+      </div>
+    {% endif %}
+    </div>
+  </aside>
+
+  <main class="sb-main" role="main">
+    <a id="main-content" tabindex="-1"></a>
+    {% if page.highlighted %}
+      <div class="sb-messages">{{ page.highlighted }}</div>
+    {% endif %}
+    <div class="sb-content">
+      {{ page.content }}
+    </div>
+  </main>
+</div>

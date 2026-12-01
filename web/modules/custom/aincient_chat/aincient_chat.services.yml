@@ -1,0 +1,269 @@
+services:
+  logger.channel.aincient_chat:
+    parent: logger.channel_base
+    arguments: ['aincient_chat']
+
+  aincient_chat.router:
+    class: Drupal\aincient_chat\Chat\HybridChatRouter
+
+  # The set of console studios. A plugin type rather than the enum it replaces
+  # (DECISIONS 0424): a component pack may ship a studio, so "which studios
+  # exist" is a property of the install, not of one file in this module. The
+  # permissions page, the settings form, the shell catalog and the agent
+  # bucketing all read it — and all read it through the manager's ordered
+  # convenience methods, so display order has one home.
+  plugin.manager.aincient.studios:
+    class: Drupal\aincient_chat\Studio\StudioManager
+    arguments:
+      # Spelled out rather than `parent: default_plugin_manager`: a child
+      # service's arguments override the parent's BY INDEX, so the extra logger
+      # would silently take the namespaces slot.
+      - '@container.namespaces'
+      - '@cache.discovery'
+      - '@module_handler'
+      - '@logger.channel.aincient_chat'
+
+  # The studio on/off switch (`disabled_studios`, DECISIONS 0430). One service so
+  # the shell, the routes, the catalog, the capability gate, the install seeding
+  # and `drush atelier:studio-*` all read and write the same list.
+  aincient_chat.studio_switch:
+    class: Drupal\aincient_chat\Studio\StudioSwitch
+    arguments:
+      - '@config.factory'
+
+  # A switched-off studio's routes 403 (DECISIONS 0430). The requirement is
+  # added to every route gated by exactly `use aincient studio <id>` by the
+  # route subscriber below, so no routing.yml names it.
+  aincient_chat.access_check.studio_enabled:
+    class: Drupal\aincient_chat\Access\StudioEnabledAccessCheck
+    arguments:
+      - '@aincient_chat.studio_switch'
+      - '@config.factory'
+    tags:
+      - { name: access_check, applies_to: _aincient_studio_enabled }
+  aincient_chat.studio_route_subscriber:
+    class: Drupal\aincient_chat\Routing\StudioRouteSubscriber
+    tags:
+      - { name: event_subscriber }
+  # One-time login links admit a signed-in browser (same user → on to the
+  # console; another user → confirm the switch) instead of core's bare 403.
+  aincient_chat.one_time_login_route_subscriber:
+    class: Drupal\aincient_chat\Routing\OneTimeLoginRouteSubscriber
+    tags:
+      - { name: event_subscriber }
+
+  # A studio's demo content, imported ONCE on its first enable and removed by
+  # "Clear examples" (plans/studio-modules.md "Demo content", DECISIONS 0430 /
+  # 0441). The subscriber watches the switch's config so every on-ramp seeds
+  # the same way; the install hook covers studios that ship on.
+  aincient_chat.studio_demo_content:
+    class: Drupal\aincient_chat\Studio\StudioDemoContent
+    arguments:
+      - '@plugin.manager.aincient.studios'
+      - '@aincient_core.demo_content'
+      - '@entity_type.manager'
+      - '@extension.list.module'
+      - '@state'
+      - '@database'
+      - '@logger.channel.aincient_chat'
+  aincient_chat.studio_demo_subscriber:
+    class: Drupal\aincient_chat\EventSubscriber\StudioDemoSubscriber
+    arguments:
+      - '@aincient_chat.studio_demo_content'
+      - '@config.installer'
+    tags:
+      - { name: event_subscriber }
+
+  # A switched-off studio's OWNED capabilities are refused at dispatch, so a
+  # turn in another studio cannot call them (DECISIONS 0430). Collected by
+  # aincient_core.capability_gates, consulted by the FlowDrop capability node.
+  aincient_chat.studio_capability_gate:
+    class: Drupal\aincient_chat\Studio\StudioCapabilityGate
+    arguments:
+      - '@plugin.manager.aincient.studios'
+      - '@aincient_chat.studio_switch'
+      - '@logger.channel.aincient_chat'
+    tags:
+      - { name: aincient_core.capability_gate }
+
+  # Shapes a signed-in user into the console's read-only identity card (name,
+  # email, avatar, AIncient roles, tenure, status). Shared by the shell
+  # (window.aincientChat.viewer) and the self-service account pane, which returns
+  # a refreshed card after a save so the flyout updates without a reload.
+  aincient_chat.viewer_card:
+    class: Drupal\aincient_chat\Account\ViewerCard
+    arguments:
+      - '@entity_type.manager'
+      - '@date.formatter'
+      - '@file_url_generator'
+      - '@user.data'
+
+  # The admin-curated set of FlowDrop workflows the console may run: the
+  # default-lane binding plus the list users can pick from when starting a
+  # conversation. Also the validation gate for the POST `workflow` field.
+  aincient_chat.workflow_catalog:
+    class: Drupal\aincient_chat\Chat\WorkflowCatalog
+    arguments:
+      - '@config.factory'
+      - '@entity_type.manager'
+      - '@aincient_core.capability_verbs'
+      - '@plugin.manager.aincient.studios'
+      - '@aincient_chat.studio_switch'
+
+  # The console conversation store, backed by FlowDrop sessions (single lane).
+  # The sidebar/history/archive/delete endpoints read threads from here.
+  aincient_chat.thread_store:
+    class: Drupal\aincient_chat\Chat\SessionThreadStore
+    arguments:
+      - '@entity_type.manager'
+      - '@logger.channel.aincient_chat'
+
+  # Names a thread after its first exchange (study 02, Plate 8): the outcome in
+  # ≤5 words via the FAST model role, stored in session metadata. Every failure
+  # degrades to the raw-first-message fallback — naming never gates a turn.
+  aincient_chat.thread_namer:
+    class: Drupal\aincient_chat\Chat\ThreadNamer
+    arguments:
+      - '@aincient_chat.thread_store'
+      - '@aincient_core.inference.gateway'
+      - '@logger.channel.aincient_chat'
+
+  # The non-agent flow dispatch seam (async / long-running / HITL). Backed by
+  # FlowDrop's interrupt engine (ChoiceNode HITL); falls back gracefully when
+  # FlowDrop isn't enabled. Swap back to StubFlowDispatcher to simulate.
+  aincient_chat.flow_dispatcher:
+    class: Drupal\aincient_chat\Chat\FlowDropDispatcher
+    arguments:
+      - '@logger.channel.aincient_chat'
+      - '@aincient_chat.workflow_catalog'
+      - '@aincient_chat.stale_turn_recovery'
+      - '@aincient_chat.turn_scratchpad_sweeper'
+      - '@aincient_chat.turn_pipelines'
+      - '@aincient_chat.turn_recap_recorder'
+      - '@aincient_chat.docs_answer_verifier'
+
+  # Checks a docs-grounded reply against the docs text its turn retrieved and
+  # removes unsupported claims before the user sees it (DECISIONS 0525).
+  aincient_chat.docs_answer_verifier:
+    class: Drupal\aincient_chat\Chat\DocsAnswerVerifier
+    arguments:
+      - '@aincient_core.inference.gateway'
+      - '@logger.channel.aincient_chat'
+
+  # Appends a one-line recap of a turn's cards to the model's conversation
+  # buffer (DECISIONS 0464). Best-effort; FlowDrop memory resolved lazily.
+  aincient_chat.turn_recap_recorder:
+    class: Drupal\aincient_chat\Chat\TurnRecapRecorder
+    arguments:
+      - '@logger.channel.aincient_chat'
+
+  # Drops a finished turn's per-turn tool scratchpad (tier B; hygiene only —
+  # the next turn is a new pipeline). Best-effort; never on a paused turn.
+  aincient_chat.turn_scratchpad_sweeper:
+    class: Drupal\aincient_chat\Chat\TurnScratchpadSweeper
+    arguments:
+      - '@logger.channel.aincient_chat'
+      - '@aincient_chat.turn_pipelines'
+
+  # A console turn is a tree of pipelines once a studio places the shared agent
+  # engine (0463): root = the studio's run, descendants = sub-workflow runs.
+  aincient_chat.turn_pipelines:
+    class: Drupal\aincient_chat\Chat\TurnPipelines
+    arguments:
+      - '@entity_type.manager'
+
+  # Releases a thread whose turn died without ending. FlowDrop's turn guard
+  # gates on session status alone, so a vanished process leaves the thread
+  # refusing every later message; cron's own recovery has a 600s threshold but
+  # runs on a 3-hour cadence on the appliance. Repairs at the door instead.
+  aincient_chat.stale_turn_recovery:
+    class: Drupal\aincient_chat\Chat\StaleTurnRecovery
+    arguments:
+      - '@entity_type.manager'
+      - '@logger.channel.aincient_chat'
+
+  # Per-request side channel into the chat SSE stream: the controller arms it
+  # inside the streamed-response callback; event subscribers push frames onto
+  # the open stream while the FlowDrop turn blocks the generator. No-op when
+  # not armed (cron, playground, normal requests).
+  aincient_chat.stream_relay:
+    class: Drupal\aincient_chat\Chat\StreamRelay
+
+  # Live node-execution trail: relays FlowDrop's per-node JobCompletedEvent
+  # onto the armed stream as `node` frames. Subscribes by literal event name,
+  # so it registers fine when FlowDrop is absent (the event just never fires).
+  aincient_chat.node_progress_subscriber:
+    class: Drupal\aincient_chat\EventSubscriber\NodeProgressSubscriber
+    arguments:
+      - '@aincient_chat.stream_relay'
+      # So a failed node that is really a PROVIDER fault carries its kind to the
+      # console and renders as a card, not a red crash (atelier-cms#8).
+      - '@aincient_core.inference.provider_failure_log'
+    tags:
+      - { name: event_subscriber }
+
+  # Live Brand preview streaming: as each brand specialist sub-workflow
+  # completes mid-turn, applies its slice to a transient brand_preview frame on
+  # the armed stream (one-way server→client; the agent never sees it). The
+  # shared applier is resolved lazily — aincient_chat doesn't depend on
+  # aincient_pages. Subscribes by literal event name, so it's installable
+  # without FlowDrop.
+  aincient_chat.brand_slice_stream_subscriber:
+    class: Drupal\aincient_chat\EventSubscriber\BrandSliceStreamSubscriber
+    arguments:
+      - '@aincient_chat.stream_relay'
+    tags:
+      - { name: event_subscriber }
+
+  # Live token-usage + cost meter: relays aincient_core's UsageRecordedEvent —
+  # dispatched by the usage log once a call's row is written — onto the armed
+  # stream as `usage` frames. The event and the writer are both ours (this module
+  # already depends on aincient_core), so the subscriber binds to the event class
+  # constant rather than a literal name. The console sums the frames into a
+  # per-turn footer + session total.
+  aincient_chat.usage_stream_subscriber:
+    class: Drupal\aincient_chat\EventSubscriber\UsageStreamSubscriber
+    arguments:
+      - '@aincient_chat.stream_relay'
+    tags:
+      - { name: event_subscriber }
+
+  # Relays "a model call just went out" onto the open stream. The counterpart to
+  # the node subscriber above: that one can only report finished work, and a
+  # reasoning call routinely runs ~50s with no engine event of its own.
+  aincient_chat.inference_progress_subscriber:
+    class: Drupal\aincient_chat\EventSubscriber\InferenceProgressSubscriber
+    arguments:
+      - '@aincient_chat.stream_relay'
+    tags:
+      - { name: event_subscriber }
+
+  aincient_chat.processor:
+    class: Drupal\aincient_chat\Chat\ChatProcessor
+    arguments:
+      - '@aincient_chat.router'
+      - '@aincient_chat.flow_dispatcher'
+      - '@logger.channel.aincient_chat'
+
+  # ONE renderer for the brand studio's per-turn draft (`live_preview_state` +
+  # `draft_tokens`), shared by ChatController and `drush aincient:brand-eval` so
+  # the eval sends the agent exactly what the studio sends (DECISIONS 0408).
+  # The aincient_pages services are optional only so this module's container
+  # compiles without aincient_pages in kernel tests; on a site they are present.
+  aincient_chat.brand_turn_context:
+    class: Drupal\aincient_chat\Chat\BrandTurnContext
+    arguments:
+      - '@?aincient_pages.token_grounding'
+      - '@?aincient_pages.preview_applier'
+
+  # The vision seam: turns `context:<id>` image attachments into fenced,
+  # pre-described text injected into the user turn (DECISIONS 0347). Uses the
+  # independently-bindable vision role via the gateway and degrades gracefully —
+  # a bad/foreign/undescribable ref becomes "as if no attachment".
+  aincient_chat.attachment_turn_preparer:
+    class: Drupal\aincient_chat\Chat\AttachmentTurnPreparer
+    arguments:
+      - '@entity_type.manager'
+      - '@aincient_core.inference.gateway'
+      - '@file_system'
+      - '@logger.channel.aincient_chat'

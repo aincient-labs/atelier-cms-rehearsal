@@ -1,0 +1,94 @@
+/*
+ * kit · Button · IconButton (button.tsx) — `.ain-btn` owns focus + disabled for every button; `.ain-topbtn` + its four voices and the `--sm` / `--on` modifiers; `.ain-iconbtn`.
+ *
+ * Extracted from styles.css unchanged (plans/studio-modules.md, "the kit, for
+ * real"): the class names are the contract, so markup that still writes them by
+ * hand keeps working while call sites move to the component. System tokens only
+ * (studio-css.test.ts rule 4). Loaded through kit.css, BEFORE styles.css, so a
+ * feature rule of equal specificity still overrides the kit — never the reverse.
+ */
+/* Shared action-button primitive. Owns the universal interaction states —
+   keyboard focus + disabled — in ONE place so no button can drift on them
+   again (the studio Discard/Publish "looked clickable while frozen" bug came
+   from each button reinventing these). Visual variants layer on top — the
+   Monograph app tier's four voices (DECISIONS 0500/0501; a button is a promise):
+     .ain-topbtn            secondary — clear ground, one hairline (the default)
+     .ain-topbtn--primary   the ONE filled ink control per view
+     .ain-topbtn--quiet     text only (repeated / in-card actions)
+     .ain-topbtn--danger    the brick-outlined CONFIRM step (pre-confirm stays quiet)
+   plus .ain-iconbtn (ghost icons) and .ain-scrollbtn. No shadows, no press motion.
+   Selection controls (.ain-chip here; the Identity studio's swatches and font options) are toggles with
+   bespoke geometry and deliberately do NOT build on this. */
+.ain-btn { cursor: pointer; font: inherit; }
+/* Focus = a 2px ink outline, offset — never a glow, never the browser blue. */
+.ain-btn:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+/* Disabled = dimmed in place for the bespoke buttons; the .ain-topbtn voices
+   below step to the well + faint ink instead of dimming. */
+.ain-btn:disabled { cursor: default; opacity: .45; box-shadow: none; }
+.ain-topbtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  /* Size scale (0517): an explicit height, inline padding only, so mixed rows line up. */
+  height: var(--ain-size-control-md); min-height: var(--ain-size-control-md); box-sizing: border-box; white-space: nowrap;
+  cursor: pointer; text-decoration: none; font: inherit; font-size: var(--ain-font-size-md); line-height: 16px;
+  color: var(--ain-color-text); background: transparent; border: 1px solid var(--ain-color-border);
+  border-radius: var(--ain-radius-md); padding: 0 12px;
+  transition: border-color .12s, background .12s, color .12s;
+}
+/* Hover darkens the hairline to ink — no ground, no lift. */
+.ain-topbtn:not(:disabled):hover { border-color: var(--ain-color-text); }
+.ain-topbtn:disabled {
+  opacity: 1; background: var(--ain-color-surface-raised); border-color: var(--ain-color-border);
+  color: var(--ain-color-text-faint);
+}
+/* Primary — the one filled control. Max one per view. The border takes the
+   fill colour so the primary keeps the secondary's box. */
+.ain-topbtn--primary {
+  border-color: var(--ain-color-accent); background: var(--ain-color-accent); color: var(--ain-color-on-accent);
+}
+.ain-topbtn--primary:not(:disabled):hover,
+.ain-topbtn--primary:not(:disabled):active {
+  background: var(--ain-color-accent-hover); border-color: var(--ain-color-accent-hover);
+}
+.ain-topbtn--primary svg { color: inherit; }
+/* A disabled primary steps out of its ink: the well, faint ink, hairline. */
+.ain-topbtn--primary:disabled {
+  opacity: 1; background: var(--ain-color-surface-raised); border-color: var(--ain-color-border);
+  color: var(--ain-color-text-faint);
+}
+/* Quiet — text only. For actions that repeat per row or card, where a border
+   would multiply into a control panel. */
+.ain-topbtn--quiet { border-color: transparent; background: transparent; color: var(--ain-color-text-muted); }
+.ain-topbtn--quiet:not(:disabled):hover { background: transparent; border-color: transparent; color: var(--ain-color-text); }
+.ain-topbtn--quiet:disabled { background: transparent; border-color: transparent; }
+/* Armed/on state for toggle buttons (e.g. Compare) — the well + an ink rule,
+   never the primary fill: a toggle is a state, not the screen's one promise. */
+.ain-topbtn--on {
+  border-color: var(--ain-color-border-strong);
+  background: var(--ain-color-accent-tint);
+  color: var(--ain-color-text);
+}
+/* Compact button for in-field actions (e.g. a reference field's Edit / Change),
+   where full .ain-topbtn metrics overpower the 11px label + 48px thumb row. */
+.ain-topbtn--sm { height: var(--ain-size-control-sm); min-height: var(--ain-size-control-sm); font-size: var(--ain-font-size-sm); line-height: 14px; padding: 0 8px; gap: 4px; }
+/* generic icon button */
+.ain-iconbtn {
+  display: inline-grid; place-items: center; min-width: var(--ain-size-control-md); height: var(--ain-size-control-md); padding: 0 7px; box-sizing: border-box;
+  cursor: pointer; color: var(--ain-color-text-muted); background: transparent;
+  border: 1px solid transparent; border-radius: var(--ain-radius-md); font: inherit; font-size: var(--ain-size-icon-md);
+  transition: color .12s, background .12s, border-color .12s;
+}
+.ain-iconbtn:not(:disabled):hover { color: var(--ain-color-text); border-color: var(--ain-color-border); }
+.ain-iconbtn--on { color: var(--ain-color-text); background: var(--ain-color-accent-tint); }
+/* The CONFIRM step of a destructive flow: brick text and a brick hairline on a
+   clear ground, NEVER a fill — the fill means one thing, the primary. Hover
+   thickens the rule to 2px (inset, no layout shift). Pre-confirm triggers stay
+   quiet/secondary with brick text via .ain-menu__item--danger et al. */
+.ain-topbtn--danger {
+  border-color: var(--ain-color-danger);
+  background: transparent;
+  color: var(--ain-color-danger);
+}
+.ain-topbtn--danger:not(:disabled):hover {
+  border-color: var(--ain-color-danger);
+  box-shadow: inset 0 0 0 1px var(--ain-color-danger);
+}

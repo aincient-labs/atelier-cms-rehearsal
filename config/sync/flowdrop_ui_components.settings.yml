@@ -1,0 +1,30 @@
+_core:
+  default_config_hash: LiM3HZwscnjr59TD6NxLYSk20IChRfhwJl6qHcR5fSc
+default_settings: |-
+  {
+      "theme": {
+          "preference": "light"
+      },
+      "ui": {
+          "configPlacement": "sidebar",
+          "consolePlacement": "below"
+      },
+      "editor": {
+          "zoomTiers": {
+              "full": 0.45,
+              "outline": 0.25,
+              "map": 0
+          }
+      }
+  }
+exposed_categories:
+  - ui
+webmcp_tools: true
+webmcp_bridge: false
+console_enabled: true
+assistant_enabled: true
+theme: ''
+branding:
+  logo: ''
+  name: ''
+  link: ''

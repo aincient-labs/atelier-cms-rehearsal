@@ -1,0 +1,40 @@
+name: 'Site footer'
+status: experimental
+group: 'AIncient Chrome'
+description: 'Brand footer shown on every page: name/tagline + navigation + note.'
+props:
+  type: object
+  properties:
+    name: { type: string }
+    tagline: { type: string }
+    note: { type: string }
+    logo_url: { type: string }
+    credit:
+      type: object
+      description: 'Product attribution { label, href } — "Made with ♥ using …". Rendered when show_credit is true.'
+    nav:
+      type: array
+      description: 'Array of { label, url }.'
+    layout:
+      type: string
+      enum: [inline, stacked]
+      default: inline
+      description: 'inline = logo + nav in one row; stacked = centred logo with nav beneath.'
+    logo_size:
+      type: string
+      enum: [small, medium, large]
+      default: medium
+      description: 'How tall the footer logo renders: small = 1.25rem, medium = 1.75rem (default), large = 2.5rem.'
+    show_tagline:
+      type: boolean
+      default: true
+      description: 'Show the tagline under the footer name.'
+    show_credit:
+      type: boolean
+      default: true
+      description: 'Show the "Made with ♥ using Atelier CMS by AIncient Labs" attribution credit in the note bar.'
+thirdPartySettings:
+  atelier:
+    api: 1
+    tier: chrome
+    order: 20

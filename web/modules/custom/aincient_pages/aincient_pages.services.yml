@@ -1,0 +1,270 @@
+services:
+  # The editorial-workflow seam over core content_moderation (forward revisions,
+  # state + legal transitions, the optimistic-concurrency head check). Shared by
+  # the page and block stores so moderation lives in one place.
+  aincient_pages.moderation:
+    class: Drupal\aincient_pages\NodeModeration
+    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user']
+  # The single-writer editor lock (one live editor per node+language) — the
+  # concurrency control content_moderation lacks. DB-backed fencing token; every
+  # studio DB write is gated on it in PageController. See EditLock.
+  aincient_pages.edit_lock:
+    class: Drupal\aincient_pages\EditLock
+    arguments: ['@database', '@current_user', '@entity_type.manager', '@datetime.time']
+  aincient_pages.store:
+    class: Drupal\aincient_pages\PageStore
+    # pathauto.generator is OPTIONAL (@?) — NULL when pathauto is uninstalled;
+    # it exists so a written translation gets its own alias (PageStore::
+    # syncTranslationAlias), which pathauto's own hooks never do.
+    arguments: ['@entity_type.manager', '@current_user', '@uuid', '@language_manager', '@config.factory', '@aincient_pages.moderation', '@aincient_pages.catalog', '@aincient_pages.schema_summariser', '@?pathauto.generator']
+  # Writes the draft revision log message — what the save changed, in the
+  # operator's words — for both stores' editRevision() funnel. Best-effort: a
+  # failure falls back to the caller's constant message, never breaks a save.
+  aincient_pages.schema_summariser:
+    class: Drupal\aincient_pages\PageSchemaSummariser
+    arguments: ['@aincient_pages.catalog', '@plugin.manager.sdc', '@language_manager', '@logger.channel.aincient_pages']
+  # The component-catalog service (plans/byo-components.md W1): ONE discovery
+  # path over the SDC plugin manager filtered on thirdPartySettings.atelier —
+  # the same path a client pack's components travel. for($kind) returns the
+  # compiled immutable EffectiveCatalog (discovered ∩ site-constraint ∩ kind),
+  # cached per kind in cache.discovery.
+  aincient_pages.catalog:
+    class: Drupal\aincient_pages\Catalog\AtelierComponentCatalog
+    arguments: ['@plugin.manager.sdc', '@entity_type.manager', '@config.factory', '@cache.discovery']
+  # The §6.3 dry run behind `drush atelier:kind-check`: compares every stored
+  # page structure against today's effective catalog and reports the slots a
+  # kind/constraint change would orphan. A service (not drush code) so the
+  # analysis is kernel-testable and the W9 MCP tool can render the same rows.
+  # Renders components from their declared `examples:` — the Components
+  # studio preview + the pack dev surfaces (DECISIONS 0455).
+  aincient_pages.example_renderer:
+    class: Drupal\aincient_pages\Catalog\ExampleRenderer
+    arguments: ['@aincient_pages.catalog', '@class_resolver', '@extension.list.module', '@renderer']
+  # Where components are used: reads the derived field_component_usage index
+  # PageStore writes on save (DECISIONS 0455).
+  aincient_pages.usage_index:
+    class: Drupal\aincient_pages\UsageIndex
+    arguments: ['@entity_type.manager', '@database', '@entity_field.manager']
+  aincient_pages.kind_check:
+    class: Drupal\aincient_pages\Catalog\KindCheck
+    arguments: ['@entity_type.manager', '@aincient_pages.catalog']
+  # The full pack-validate pass (gate + CSS lint + atelier.pack.yml) — one
+  # source shared by drush atelier:pack-validate and the dev-mode endpoint.
+  aincient_pages.pack_validator:
+    class: Drupal\aincient_pages\Catalog\PackValidator
+    # The studio manager is OPTIONAL ('@?'): it lives in aincient_chat, and
+    # aincient_pages must not gain a hard dependency on the chat layer for a
+    # validator check (memory/cross-module-service-dep-breaks-kernel-tests).
+    # Absent ⇒ the studio-payload grade is simply not made.
+    arguments: ['@plugin.manager.sdc', '@extension.list.module', '@?plugin.manager.aincient.studios']
+  aincient_pages.block_store:
+    class: Drupal\aincient_pages\BlockStore
+    arguments: ['@entity_type.manager', '@current_user', '@language_manager', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.schema_summariser']
+  aincient_pages.route_subscriber:
+    class: Drupal\aincient_pages\Routing\PageRouteSubscriber
+    tags:
+      - { name: event_subscriber }
+  # Self-hosts the site's chosen brand web fonts (the privacy-first delivery
+  # option) — fetches Google's subset woff2 to our origin so the public pages
+  # need no third-party request and no consent banner for fonts.
+  aincient_pages.brand_font_vendor:
+    class: Drupal\aincient_pages\BrandFontVendor
+    arguments: ['@http_client', '@file_system', '@file_url_generator', '@logger.channel.aincient_pages', '@extension.list.module']
+  # Foundations: the design-token layer (abstract visual language).
+  aincient_pages.brand:
+    class: Drupal\aincient_pages\BrandRepository
+    arguments: ['@config.factory', '@aincient_pages.design_tokens', '@aincient_pages.brand_font_vendor', '@aincient_pages.token_resolver', '@aincient_pages.color_contrast']
+  # Brand identity (a Globals item): name/tagline/voice/logo/footer note.
+  aincient_pages.site_identity:
+    class: Drupal\aincient_pages\SiteIdentity
+    arguments: ['@config.factory', '@file_url_generator', '@aincient_pages.embed_resolver', '@router.builder']
+  # Layers the identity's site information over core's system.site at config-
+  # read time (name/slogan/mail + the front/403/404 page slots). Identity is
+  # the single write target; system.site stays a pristine shipped file.
+  aincient_pages.site_information_overrider:
+    class: Drupal\aincient_pages\Config\SiteInformationOverrider
+    arguments: ['@config.storage']
+    tags:
+      - { name: config.factory.override }
+  # Renders a RAW internal href in the page's render language (prefix + the
+  # translation's own alias). path_alias.manager is OPTIONAL (@?) so the service
+  # still builds where the path_alias module is absent.
+  aincient_pages.language_aware_href:
+    class: Drupal\aincient_pages\LanguageAwareHref
+    arguments: ['@language_manager', '@config.factory', '@?path_alias.manager']
+  aincient_pages.embed_resolver:
+    class: Drupal\aincient_pages\EntityEmbedResolver
+    # rift view-modes manager is OPTIONAL (@?) — null when rift is uninstalled,
+    # in which case picture() no-ops and the renderer falls back to a plain <img>.
+    arguments: ['@entity_type.manager', '@file_url_generator', '@entity.repository', '@?plugin.manager.rift_picture_view_modes', '@config.factory', '@aincient_pages.language_aware_href']
+  aincient_pages.media:
+    class: Drupal\aincient_pages\MediaRepository
+    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator']
+  # Where an image token is still placed; guards Discard (DECISIONS 0512).
+  aincient_pages.media_usage:
+    class: Drupal\aincient_pages\MediaUsage
+    arguments: ['@entity_type.manager', '@config.factory']
+  # Collection listings (DECISIONS 0329): the inventory owns a query spec →
+  # content hash + finds every placed index-mode collection; the resolver turns
+  # a spec into pre-resolved article-teaser records, one code path for the live
+  # render and the static export.
+  aincient_pages.collection_inventory:
+    class: Drupal\aincient_pages\CollectionInventory
+    arguments: ['@entity_type.manager', '@aincient_pages.catalog']
+  aincient_pages.collection_resolver:
+    class: Drupal\aincient_pages\CollectionResolver
+    arguments: ['@entity_type.manager', '@entity.repository', '@aincient_pages.embed_resolver', '@date.formatter', '@aincient_pages.collection_inventory', '@language_manager']
+  # The unified reference layer: a catalog over tagged per-type providers. One
+  # SEARCH + one DESCRIBE for media / nodes / blocks (Users/Brand drop in as new
+  # tagged providers). Backs the studio's ReferenceField and the agent find tool.
+  aincient_pages.reference_catalog:
+    class: Drupal\aincient_pages\Reference\ReferenceCatalog
+    arguments: ['@aincient_pages.embed_resolver', !tagged_iterator aincient_pages.reference_provider]
+  aincient_pages.reference.media:
+    class: Drupal\aincient_pages\Reference\MediaReferenceProvider
+    arguments: ['@aincient_pages.media', '@entity_type.manager']
+    tags:
+      - { name: aincient_pages.reference_provider }
+  aincient_pages.reference.node:
+    class: Drupal\aincient_pages\Reference\NodeReferenceProvider
+    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver']
+    tags:
+      - { name: aincient_pages.reference_provider }
+  aincient_pages.reference.block:
+    class: Drupal\aincient_pages\Reference\BlockReferenceProvider
+    arguments: ['@aincient_pages.block_store', '@entity_type.manager']
+    tags:
+      - { name: aincient_pages.reference_provider }
+  aincient_pages.reference.user:
+    class: Drupal\aincient_pages\Reference\UserReferenceProvider
+    arguments: ['@entity_type.manager', '@file_url_generator']
+    tags:
+      - { name: aincient_pages.reference_provider }
+  # Discovery-only: brand revisions are searchable/previewable but NOT
+  # page-embeddable (no view builder / canonical URL).
+  aincient_pages.reference.brand_revision:
+    class: Drupal\aincient_pages\Reference\BrandRevisionReferenceProvider
+    arguments: ['@entity_type.manager', '@date.formatter']
+    tags:
+      - { name: aincient_pages.reference_provider }
+  # Chrome layout (header/footer arrangement) — variant settings the chrome
+  # SDCs read; distinct from identity (name/logo) and nav (core menus).
+  aincient_pages.chrome_repository:
+    class: Drupal\aincient_pages\ChromeRepository
+    arguments: ['@config.factory']
+  # The editable links of the chrome menus (main/footer) — read + reconcile for
+  # the studios' inline menu editor (writes menu_link_content).
+  aincient_pages.menu_repository:
+    class: Drupal\aincient_pages\MenuRepository
+    arguments: ['@entity_type.manager']
+  aincient_pages.chrome:
+    class: Drupal\aincient_pages\SiteChrome
+    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match']
+  # The metatag tag set for one rendered page. The chrome-less shell builds its
+  # own <head>, so it resolves tags here — including the front-page defaults
+  # metatag only applies from its own page pipeline (issue #29).
+  aincient_pages.metatags:
+    class: Drupal\aincient_pages\PageMetatags
+    # Both trailing refs are OPTIONAL (@?): metatag.manager is null when metatag
+    # is uninstalled (the page then renders with no meta tags rather than
+    # fataling), and path_alias.manager is null in any kernel test that does not
+    # list `path_alias` — a hard ref there fails container compile. See the
+    # constructor for what each null costs.
+    arguments: ['@config.factory', '@entity_type.manager', '@?path_alias.manager', '@?metatag.manager']
+  # Markdown -> sanitised HTML for the `markdown` placeable section (CommonMark
+  # + Xss::filterAdmin). A plain library wrapper — no Drupal deps to inject.
+  aincient_pages.markdown:
+    class: Drupal\aincient_pages\MarkdownRenderer
+  # The `inline_md` Twig filter: inline-Markdown (links/bold/italic/code) → safe
+  # HTML, for the long-form text props rendered in the section SDCs.
+  aincient_pages.twig.inline_markdown:
+    class: Drupal\aincient_pages\Twig\InlineMarkdownExtension
+    arguments: ['@aincient_pages.markdown']
+    tags:
+      - { name: twig.extension }
+  # The `component_catalog()` Twig function: inlines the live page-composition
+  # palette into the page agent's system prompt (Prompt Template node), the seam
+  # that used to live inside the retired aincient_flows:reason node.
+  aincient_pages.twig.component_catalog:
+    class: Drupal\aincient_pages\Twig\ComponentCatalogExtension
+    arguments: ['@aincient_pages.catalog']
+    tags:
+      - { name: twig.extension }
+  # The site's own main menu as link targets — the bounded shortlist the page
+  # agent links CTAs to (the long tail stays with find_reference).
+  aincient_pages.site_destinations:
+    class: Drupal\aincient_pages\SiteDestinations
+    arguments: ['@aincient_pages.menu_repository']
+  # The `site_destinations()` Twig function (page-agent Prompt Template node).
+  aincient_pages.twig.site_destinations:
+    class: Drupal\aincient_pages\Twig\SiteDestinationsExtension
+    arguments: ['@aincient_pages.site_destinations']
+    tags:
+      - { name: twig.extension }
+  aincient_pages.design_tokens:
+    class: Aincient\PageModel\DesignTokens
+    factory: ['Drupal\aincient_pages\DesignTokensFactory', 'create']
+    arguments: ['@extension.list.module']
+  # Resolution: follows a token's var() chain (registry tiers → Tier-0 Tailwind)
+  # to the concrete value behind it. The counterpart to TokenValue, which is the
+  # single point of TRUST; this is the single point of RESOLUTION. Three partial
+  # walkers used to do this independently and the weakest sat on the agent's
+  # prompt path (DECISIONS 0408).
+  aincient_pages.token_resolver:
+    class: Aincient\PageModel\TokenResolver
+    arguments: ['@aincient_pages.design_tokens']
+  aincient_pages.color_contrast:
+    class: Aincient\PageModel\ColorContrast
+    arguments: ['@aincient_pages.design_tokens', '@aincient_pages.token_resolver']
+  # Grounding: renders a token value as a MODEL should read it (reference
+  # followed, hex for a colour, px for a rem). Every agent-facing echo of brand
+  # state goes through this one renderer so they cannot drift apart.
+  aincient_pages.token_grounding:
+    class: Aincient\PageModel\TokenGrounding
+    arguments: ['@aincient_pages.design_tokens', '@aincient_pages.token_resolver', '@aincient_pages.color_contrast', '@aincient_pages.brand']
+  # GDPR consent model for the public site (categories + whether the banner is
+  # needed, given the brand's font-delivery mode).
+  aincient_pages.consent:
+    class: Drupal\aincient_pages\ConsentSettings
+    arguments: ['@aincient_pages.brand', '@config.factory']
+  aincient_pages.font_pairings:
+    class: Aincient\PageModel\FontPairings
+  aincient_pages.preset_catalog:
+    class: Aincient\PageModel\PresetCatalog
+    arguments: ['@aincient_pages.font_pairings']
+  # Shared brand-preview applier: turns a preview_brand-shaped slice
+  # (presets/tokens/fonts/reset) into the validated, contrast-checked
+  # brand_preview widget envelope. One implementation for the legacy
+  # PreviewBrand tool, the deterministic merge node, and the live slice
+  # streamer.
+  aincient_pages.preview_applier:
+    class: Drupal\aincient_pages\BrandPreviewApplier
+    arguments: ['@aincient_pages.design_tokens', '@aincient_pages.color_contrast', '@aincient_pages.brand', '@aincient_pages.preset_catalog']
+  # (The chrome-preview applier moved with the `preview_chrome` verb into the
+  # Site studios module — `aincient_studio_site.chrome_preview_applier`.)
+  aincient_pages.brand_revisioner:
+    class: Drupal\aincient_pages\BrandRevisioner
+    arguments: ['@entity_type.manager', '@config.factory', '@current_user']
+  aincient_pages.brand_config_subscriber:
+    class: Drupal\aincient_pages\EventSubscriber\BrandConfigSubscriber
+    arguments: ['@aincient_pages.brand_revisioner', '@database', '@logger.channel.aincient_pages', '@aincient_pages.brand_font_vendor']
+    tags:
+      - { name: event_subscriber }
+  logger.channel.aincient_pages:
+    parent: logger.channel_base
+    arguments: ['aincient_pages']
+  # Core SDC negotiation with a way back to the ORIGINAL component (DECISIONS
+  # 0455, P4a): the site's `overrides_off` ids and the Components studio's
+  # Compare (withOriginals) bypass a pack's `replaces:` override. Replaces the
+  # core service outright — it extends the core class, so the inner one is
+  # unused.
+  aincient_pages.component_negotiator:
+    class: Drupal\aincient_pages\Theme\OverrideAwareComponentNegotiator
+    decorates: Drupal\Core\Theme\ComponentNegotiator
+    arguments: ['@theme.manager', '@config.factory']
+  # The one-time rewrite of stored component names to full ids (0.30.0,
+  # DECISIONS 0536) — run by the post_update, and again over `unresolved:`
+  # rows only when a module is installed.
+  aincient_pages.component_id_rewrite:
+    class: Drupal\aincient_pages\Update\ComponentIdRewrite
+    arguments: ['@database', '@aincient_pages.catalog', '@plugin.manager.sdc', '@config.factory', '@entity_type.manager', '@logger.channel.aincient_pages']

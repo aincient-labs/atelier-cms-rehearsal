@@ -1,0 +1,715 @@
+<?php
+
+/**
+ * @file
+ * Install/update hooks for AIncient Pages.
+ */
+
+declare(strict_types=1);
+
+use Drupal\Core\Entity\ContentEntityInterface;
+use Drupal\field\Entity\FieldConfig;
+use Drupal\field\Entity\FieldStorageConfig;
+use Drupal\node\NodeInterface;
+
+/**
+ * Define the editor-lock table (one live editor per node + language).
+ *
+ * Backs {@see \Drupal\aincient_pages\EditLock}: a DB-backed single-writer lock
+ * keyed on the composite (nid, langcode). Not an entity — it's transient control
+ * state, not content — so a plain schema table keeps it cheap and queryable (the
+ * force-release / "who holds what" surface). content_moderation gives no
+ * concurrency control, so this is the guard that makes "two studios editing one
+ * draft" structurally impossible.
+ */
+function aincient_pages_schema(): array {
+  $schema['aincient_edit_lock'] = [
+    'description' => 'Single-writer editor lock per node + language (see EditLock).',
+    'fields' => [
+      'nid' => [
+        'description' => 'The locked node id.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+      ],
+      'langcode' => [
+        'description' => 'The locked translation langcode.',
+        'type' => 'varchar_ascii',
+        'length' => 12,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'uid' => [
+        'description' => 'The human editor holding the lock.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+      'studio' => [
+        'description' => 'The studio the holder is editing in (content/checks/…).',
+        'type' => 'varchar_ascii',
+        'length' => 32,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'lock_token' => [
+        'description' => 'Opaque fencing token — every write must present it.',
+        'type' => 'varchar_ascii',
+        'length' => 64,
+        'not null' => TRUE,
+        'default' => '',
+      ],
+      'acquired_at' => [
+        'description' => 'Unix timestamp the lock was (re)acquired.',
+        'type' => 'int',
+        'unsigned' => TRUE,
+        'not null' => TRUE,
+        'default' => 0,
+      ],
+    ],
+    'primary key' => ['nid', 'langcode'],
+    'indexes' => [
+      'holder' => ['uid'],
+    ],
+  ];
+  return $schema;
+}
+
+/**
+ * Create the editor-lock table on already-installed sites (appliance converge).
+ */
+function aincient_pages_update_10008(): void {
+  $schema = \Drupal::database()->schema();
+  if (!$schema->tableExists('aincient_edit_lock')) {
+    $spec = aincient_pages_schema()['aincient_edit_lock'];
+    $schema->createTable('aincient_edit_lock', $spec);
+  }
+}
+
+/**
+ * Install the aincient_page entity type on already-installed sites.
+ *
+ * Fresh installs get the entity automatically on module install; this hook
+ * brings existing installs up to date — exactly the appliance converge path
+ * (`drush updatedb` runs it on upgrade).
+ */
+function aincient_pages_update_10001(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if (!$manager->getEntityType('aincient_page')) {
+    $type = \Drupal::entityTypeManager()->getDefinition('aincient_page');
+    $manager->installEntityType($type);
+  }
+}
+
+/**
+ * Seed the brand / design-system config on existing installs.
+ */
+function aincient_pages_update_10002(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  if (empty($config->get('tokens'))) {
+    $config->setData([
+      'guidelines' => ['name' => '', 'tagline' => '', 'description' => '', 'tone' => ''],
+      'tokens' => [
+        'background' => '#ffffff',
+        'foreground' => '#0f172a',
+        'primary' => '#4f46e5',
+        'primary_foreground' => '#ffffff',
+        'muted' => '#f8fafc',
+        'muted_foreground' => '#64748b',
+        'accent' => '#f59e0b',
+        'accent_foreground' => '#0f172a',
+        'border' => '#e5e7eb',
+      ],
+    ])->save();
+  }
+}
+
+/**
+ * Add brand assets (logo), navigation, and footer note keys.
+ */
+function aincient_pages_update_10003(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  if ($config->get('logo') === NULL) {
+    $config->set('logo', 0);
+  }
+  if ($config->get('footer_note') === NULL) {
+    $config->set('footer_note', '');
+  }
+  if ($config->get('nav') === NULL) {
+    $config->set('nav', []);
+  }
+  $config->save();
+}
+
+/**
+ * Retire the brand 'nav' key — header/footer nav now come from core menus.
+ *
+ * The site-header/site-footer chrome reads the 'main' and 'footer' menus
+ * (managed at /admin/structure/menu) instead of a bespoke brand nav list, so
+ * the stale config key is removed to keep config-schema validation clean.
+ */
+function aincient_pages_update_10004(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  if ($config->get('nav') !== NULL) {
+    $config->clear('nav')->save();
+  }
+}
+
+/**
+ * Adopt the 3-tier design-token registry.
+ *
+ * The 9 existing colour overrides keep their names (they were already semantic
+ * tokens), so customised values carry over verbatim. Primitive/component
+ * defaults live in build/tokens.generated.css (NOT config — config holds only
+ * overrides), so nothing else needs seeding. We add the two new semantic colour
+ * tokens (card/card_foreground) only if a custom palette was set, so a branded
+ * card surface tracks the brand background/foreground.
+ */
+function aincient_pages_update_10005(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  $tokens = $config->get('tokens') ?: [];
+  // Only act if the site customised its palette (otherwise defaults apply).
+  if ($tokens && !isset($tokens['card']) && isset($tokens['background'])) {
+    $tokens['card'] = $tokens['background'];
+  }
+  if ($tokens && !isset($tokens['card_foreground']) && isset($tokens['foreground'])) {
+    $tokens['card_foreground'] = $tokens['foreground'];
+  }
+  $config->set('tokens', $tokens)->save();
+}
+
+/**
+ * Seed the web-font loader (Google Font families) for the full type system.
+ *
+ * The header/footer/theme now build their font <link> from this list (built-in
+ * Inter + Inter Tight by default), so a font-family token can name any loaded
+ * web font, not just system fonts.
+ */
+function aincient_pages_update_10006(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  if ($config->get('font_families') === NULL) {
+    $config->set('font_families', ['Inter', 'Inter Tight'])->save();
+  }
+}
+
+/**
+ * Install the brand revision-history entity on existing sites.
+ *
+ * Fresh installs get it on module install; this brings existing installs up to
+ * date (the appliance converge path runs `drush updatedb`). Brand snapshots
+ * start accumulating from the next brand save onward.
+ */
+function aincient_pages_update_10007(): void {
+  $manager = \Drupal::entityDefinitionUpdateManager();
+  if (!$manager->getEntityType('aincient_brand_revision')) {
+    $type = \Drupal::entityTypeManager()->getDefinition('aincient_brand_revision');
+    $manager->installEntityType($type);
+  }
+}
+
+/**
+ * Seed the site-identity favicon key (operator-uploadable favicon) on existing sites.
+ *
+ * Fresh installs ship `favicon: 0` in config/install; this brings existing
+ * installs up to the same baseline (no favicon until the operator uploads one).
+ */
+function aincient_pages_update_10009(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.identity');
+  if ($config->get('favicon') === NULL) {
+    $config->set('favicon', 0)->save();
+  }
+}
+
+/**
+ * Retire the aincient_block node bundle — global blocks are now `block` media.
+ *
+ * Config convergence, NOT data migration: pre-launch, there is no aincient_block
+ * content and nothing references a node-era block, so the old bundle is deleted
+ * outright (DECISIONS 0138). Rebinds the editorial workflow onto media:block and
+ * drops the orphaned node type; the shared field STORAGES (field_page_content /
+ * field_page_structure) stay — aincient_page still uses them.
+ */
+function aincient_pages_update_10010(): void {
+  $etm = \Drupal::entityTypeManager();
+
+  // 1) Rebind the editorial workflow: + media:block, − node:aincient_block. Do
+  //    this first so content_moderation no longer guards the node bundle when we
+  //    delete it below.
+  $workflow = $etm->getStorage('workflow')->load('aincient_editorial');
+  if ($workflow) {
+    /** @var \Drupal\content_moderation\Plugin\WorkflowType\ContentModerationInterface $plugin */
+    $plugin = $workflow->getTypePlugin();
+    if (!$plugin->appliesToEntityTypeAndBundle('media', 'block')) {
+      $plugin->addEntityTypeAndBundle('media', 'block');
+    }
+    if ($plugin->appliesToEntityTypeAndBundle('node', 'aincient_block')) {
+      $plugin->removeEntityTypeAndBundle('node', 'aincient_block');
+    }
+    $workflow->save();
+  }
+
+  // 2) Delete the orphaned node type. Deleting the bundle cascades its field
+  //    INSTANCES + form/view displays; core's config-dependency cleanup revokes
+  //    the aincient_block permissions from the content roles.
+  $node_type = $etm->getStorage('node_type')->load('aincient_block');
+  if ($node_type) {
+    $node_type->delete();
+  }
+}
+
+/**
+ * Stop config-ignoring system.site — identity overrides it at runtime now.
+ *
+ * DECISIONS 0183: the operator's site information lives ONLY in
+ * aincient_pages.identity (config-ignored, studio-owned); a config override
+ * (SiteInformationOverrider) layers it over system.site at read time, so
+ * system.site goes back to being a plain shipped file that upgrades converge.
+ * Remove it from the ACTIVE ignore list here (updb runs before config import
+ * in `drush deploy`), so the very same deploy already converges system.site.
+ */
+function aincient_pages_update_10011(): void {
+  $config = \Drupal::configFactory()->getEditable('config_ignore.settings');
+  $ignored = $config->get('ignored_config_entities') ?: [];
+  $filtered = array_values(array_filter($ignored, fn (string $name): bool => $name !== 'system.site'));
+  if ($filtered !== $ignored) {
+    $config->set('ignored_config_entities', $filtered)->save();
+  }
+}
+
+/**
+ * Migrate blog post bodies from HTML (body_html) to Markdown (body_md).
+ *
+ * DECISIONS 0196: the blog post body is now authored as Markdown and compiled
+ * to HTML at render time. Convert any already-stored `body_html` in a page's
+ * `field_page_content` to `body_md` (via league/html-to-markdown), so existing
+ * blog posts keep their content in the new canonical format. Pre-launch there is
+ * no shipped blog content, so this is a best-effort pass over the default + latest
+ * revision of each aincient_page (and every translation) — enough to cover a
+ * published post and its current draft. Idempotent: nodes with no `body_html` are
+ * left untouched.
+ */
+function aincient_pages_update_10012(): void {
+  $converter = new \League\HTMLToMarkdown\HtmlConverter([
+    'strip_tags' => TRUE,
+    'header_style' => 'atx',
+    'hard_break' => FALSE,
+  ]);
+
+  /** @var \Drupal\node\NodeStorageInterface $storage */
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  $nids = $storage->getQuery()
+    ->accessCheck(FALSE)
+    ->condition('type', 'aincient_page')
+    ->execute();
+  if (!$nids) {
+    return;
+  }
+
+  // The default revision plus the latest (possibly-forward) revision, so both a
+  // published post and its unpublished draft convert.
+  $vids = [];
+  foreach ($nids as $nid) {
+    $vids[$storage->getLatestRevisionId((int) $nid)] = TRUE;
+    if ($node = $storage->load($nid)) {
+      $vids[$node->getRevisionId()] = TRUE;
+    }
+  }
+
+  foreach (array_keys($vids) as $vid) {
+    $node = $storage->loadRevision($vid);
+    if (!$node instanceof NodeInterface) {
+      continue;
+    }
+    $changed = FALSE;
+    foreach ($node->getTranslationLanguages() as $language) {
+      $translation = $node->getTranslation($language->getId());
+      if (!$translation->hasField('field_page_content')) {
+        continue;
+      }
+      $content = json_decode((string) $translation->get('field_page_content')->value, TRUE);
+      if (!is_array($content) || !isset($content['body_html'])) {
+        continue;
+      }
+      $html = (string) $content['body_html'];
+      unset($content['body_html']);
+      $content['body_md'] = trim($html) === '' ? '' : $converter->convert($html);
+      $translation->set('field_page_content', json_encode($content, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+      $changed = TRUE;
+    }
+    if ($changed) {
+      // Update in place — this is a format migration, not an editorial change, so
+      // keep the same revision id and moderation state.
+      $node->setNewRevision(FALSE);
+      $node->setSyncing(TRUE);
+      $node->save();
+    }
+  }
+}
+
+/**
+ * Seed the default brand on installs that never had one.
+ *
+ * The appliance installs with `site:install --existing-config`, which builds the
+ * site from config/sync and NEVER processes a module's config/install. Since
+ * aincient_pages.brand is config-ignored it isn't exported to sync either, so
+ * fresh appliances booted with NO brand config at all and fell back to the raw
+ * design-token defaults — the shipped warm off-white palette never applied. The
+ * config now ships in config/sync for future fresh installs; this heals the
+ * already-installed ones on converge.
+ *
+ * Create-only: if the config already exists (a real user brand, or a prior
+ * seed), it is left untouched — this never clobbers brand edits.
+ */
+function aincient_pages_update_10013(): void {
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.brand');
+  if (!$config->isNew()) {
+    return;
+  }
+  $config->set('tokens', [
+    'neutral_surface' => '#fcfaf7',
+    'neutral_subtle' => 'oklch(1 0 0)',
+    'neutral_muted_foreground' => 'oklch(0.45 0 0)',
+    'neutral_ink' => 'oklch(0.20 0.02 270)',
+    'card' => 'var(--neutral-subtle)',
+  ])->save();
+}
+
+/**
+ * Create + backfill `field_page_type`, the derived page-type index.
+ *
+ * DECISIONS 0329: the page type (`landing|blog`) is canonically a key inside
+ * the `field_page_structure` JSON, which an entity query can neither filter
+ * nor sort on — so a `collection` listing would have to load every node and
+ * filter in PHP. This projects it onto a real indexed field, written by
+ * {@see \Drupal\aincient_pages\PageStore::writeSchema} on every save.
+ *
+ * Creates the field HERE rather than leaving it to config import, because
+ * the appliance converges with `updatedb` BEFORE `config:import` (see
+ * docker/converge.sh) — the backfill below would otherwise run against a
+ * field that does not exist yet. Config import then converges the same
+ * definition harmlessly.
+ *
+ * Idempotent: existing storage/instance are left alone, and only nodes
+ * missing a value are written (so a re-run costs one query and no saves).
+ */
+function aincient_pages_update_10014(): void {
+  if (!FieldStorageConfig::loadByName('node', 'field_page_type')) {
+    FieldStorageConfig::create([
+      'field_name' => 'field_page_type',
+      'entity_type' => 'node',
+      'type' => 'string',
+      'cardinality' => 1,
+      'translatable' => FALSE,
+      'settings' => ['max_length' => 32, 'case_sensitive' => FALSE, 'is_ascii' => TRUE],
+      // A plain column index — NOT a prefix index. On PostgreSQL a
+      // substr()-based prefix index is a FUNCTIONAL index the planner will not
+      // use for `value = 'blog'`, which is the only query this field exists for.
+      'indexes' => ['value' => ['value']],
+    ])->save();
+  }
+  if (!FieldConfig::loadByName('node', 'aincient_page', 'field_page_type')) {
+    FieldConfig::create([
+      'field_name' => 'field_page_type',
+      'entity_type' => 'node',
+      'bundle' => 'aincient_page',
+      'label' => 'Page type (derived)',
+      'description' => 'Derived index of the page schema type (landing|blog). Written by PageStore on save — never edit by hand; the schema in field_page_structure is canonical.',
+      'required' => FALSE,
+      'translatable' => FALSE,
+    ])->save();
+  }
+
+  // Backfill from the canonical source: the structure JSON of each page. Read
+  // the field directly rather than through PageStore, so the backfill does not
+  // depend on the read path's translation/merge rules — the type is written on
+  // the untranslated node and is language-independent.
+  /** @var \Drupal\node\NodeStorageInterface $storage */
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  $nids = $storage->getQuery()
+    ->accessCheck(FALSE)
+    ->condition('type', 'aincient_page')
+    ->notExists('field_page_type')
+    ->execute();
+  if (!$nids) {
+    return;
+  }
+  // Not from the memory cache: a page an earlier update in this request loaded
+  // carries a field list without field_page_type (atelier-cms#36).
+  $storage->resetCache();
+  foreach ($storage->loadMultiple($nids) as $node) {
+    $structure = json_decode((string) $node->get('field_page_structure')->value, TRUE);
+    $type = is_array($structure) && ($structure['type'] ?? '') === 'blog' ? 'blog' : 'landing';
+    $node->set('field_page_type', $type);
+    // A backfill is not an editorial event: no new revision, so the page's
+    // history is not polluted with a row nobody made.
+    if ($node instanceof NodeInterface) {
+      $node->setNewRevision(FALSE);
+    }
+    $node->save();
+  }
+}
+
+/**
+ * Create the two default page kinds (landing, blog) — plans/byo-components.md W2.
+ *
+ * config/install only applies on a fresh module install; an existing site gets
+ * the seeds here. Idempotent: an already-present (possibly console-tuned) kind
+ * is left untouched — the site owns page_kind config (see
+ * aincient_pages_config_ignore_settings_alter()).
+ */
+function aincient_pages_update_10015(): void {
+  $storage = \Drupal::entityTypeManager()->getStorage('page_kind');
+  $seeds = [
+    'landing' => [
+      'label' => 'Landing page',
+      'hint' => 'A composed page — hero, sections, and calls to action.',
+      'mode' => 'composition',
+      'collection_source' => FALSE,
+    ],
+    'blog' => [
+      'label' => 'Blog post',
+      'hint' => 'A written article — headline, body, and byline, in a fixed reading layout.',
+      'mode' => 'recipe',
+      'collection_source' => TRUE,
+    ],
+  ];
+  foreach ($seeds as $id => $values) {
+    if ($storage->load($id) === NULL) {
+      $storage->create($values + [
+        'id' => $id,
+        'components' => [],
+        'opener' => '',
+        'limits' => [],
+      ])->save();
+    }
+  }
+}
+
+/**
+ * Backfill URL aliases for existing page TRANSLATIONS.
+ *
+ * Until PageStore::syncTranslationAlias() existed, only the source language of
+ * an aincient_page ever got a path_alias row (pathauto aliases the entity
+ * object it is handed, and the store saves the source-language node). Every
+ * already-published translation is therefore reachable only at /<lang>/node/N.
+ * This regenerates the missing alias from each translation's own title.
+ */
+function aincient_pages_update_10016(array &$sandbox): void {
+  if (!\Drupal::moduleHandler()->moduleExists('pathauto')) {
+    $sandbox['#finished'] = 1;
+    return;
+  }
+  /** @var \Drupal\node\NodeStorageInterface $storage */
+  $storage = \Drupal::entityTypeManager()->getStorage('node');
+  if (!isset($sandbox['ids'])) {
+    $sandbox['ids'] = array_values($storage->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('type', 'aincient_page')
+      ->execute());
+    $sandbox['total'] = count($sandbox['ids']);
+    $sandbox['done'] = 0;
+  }
+  if (!$sandbox['total']) {
+    $sandbox['#finished'] = 1;
+    return;
+  }
+  /** @var \Drupal\pathauto\PathautoGeneratorInterface $generator */
+  $generator = \Drupal::service('pathauto.generator');
+  $batch = array_splice($sandbox['ids'], 0, 25);
+  foreach ($storage->loadMultiple($batch) as $node) {
+    if (!$node instanceof ContentEntityInterface) {
+      continue;
+    }
+    $source = $node->getUntranslated()->language()->getId();
+    foreach (array_keys($node->getTranslationLanguages()) as $langcode) {
+      if ($langcode === $source) {
+        continue;
+      }
+      $generator->updateEntityAlias($node->getTranslation($langcode), 'update');
+    }
+  }
+  $sandbox['done'] += count($batch);
+  $sandbox['#finished'] = $sandbox['ids'] ? $sandbox['done'] / max(1, $sandbox['total']) : 1;
+}
+
+/**
+ * Create + backfill `field_component_usage`, the derived component-usage index.
+ *
+ * DECISIONS 0455: the Components studio shows how many pages and blocks use
+ * each component / variant / tone. That lives inside the structure JSON, which
+ * a query cannot reach, so PageStore::writeSchema() projects it onto this
+ * multi-value field on every save (the field_page_type pattern, 0329). Created
+ * here because the appliance runs updatedb BEFORE config:import; the backfill
+ * writes each page's and block's LATEST revision in place (no new revision —
+ * not an editorial event). Idempotent.
+ *
+ * The fields are created FROM config/sync when it carries them, UUID included:
+ * a field created with a fresh UUID is a different entity to config:import,
+ * which deletes it (purging this backfill) and recreates it empty.
+ */
+function aincient_pages_update_10017(array &$sandbox): void {
+  $targets = ['node' => ['aincient_page', 'type'], 'media' => ['block', 'bundle']];
+  $sync = \Drupal::service('config.storage.sync');
+  $fromSync = static fn (string $name, array $fallback): array => ($sync->read($name) ?: []) + $fallback;
+  if (!isset($sandbox['queue'])) {
+    foreach ($targets as $entityType => [$bundle]) {
+      if (!\Drupal::entityTypeManager()->hasDefinition($entityType)) {
+        continue;
+      }
+      if (!FieldStorageConfig::loadByName($entityType, 'field_component_usage')) {
+        FieldStorageConfig::create($fromSync("field.storage.$entityType.field_component_usage", [
+          'field_name' => 'field_component_usage',
+          'entity_type' => $entityType,
+          'type' => 'string',
+          'cardinality' => -1,
+          'translatable' => FALSE,
+          'settings' => ['max_length' => 128, 'case_sensitive' => FALSE, 'is_ascii' => FALSE],
+          'indexes' => ['value' => ['value']],
+        ]))->save();
+      }
+      $bundleExists = $entityType === 'node'
+        ? \Drupal\node\Entity\NodeType::load($bundle) !== NULL
+        : \Drupal::entityTypeManager()->getStorage('media_type')->load($bundle) !== NULL;
+      if ($bundleExists && !FieldConfig::loadByName($entityType, $bundle, 'field_component_usage')) {
+        FieldConfig::create($fromSync("field.field.$entityType.$bundle.field_component_usage", [
+          'field_name' => 'field_component_usage',
+          'entity_type' => $entityType,
+          'bundle' => $bundle,
+          'label' => 'Component usage (derived)',
+          'description' => 'Derived index of the components, variants and tones the layout uses (c:/v:/t: keys). Written by PageStore on save — never edit by hand; the structure is canonical.',
+          'required' => FALSE,
+          'translatable' => FALSE,
+        ]))->save();
+      }
+    }
+    $sandbox['queue'] = [];
+    foreach ($targets as $entityType => [$bundle, $bundleKey]) {
+      if (!FieldConfig::loadByName($entityType, $bundle, 'field_component_usage')) {
+        continue;
+      }
+      $vids = \Drupal::entityTypeManager()->getStorage($entityType)->getQuery()
+        ->accessCheck(FALSE)
+        ->latestRevision()
+        ->condition($bundleKey, $bundle)
+        ->execute();
+      foreach (array_keys($vids) as $vid) {
+        $sandbox['queue'][] = [$entityType, (int) $vid];
+      }
+    }
+    $sandbox['total'] = count($sandbox['queue']);
+  }
+  // Drop every page/block an earlier update in this request already loaded: the
+  // storage memory cache keeps each revision with the field list it was built
+  // with, which predates the field created above, so set() on it would throw
+  // "Field field_component_usage is unknown" (atelier-cms#36 — upgrades from
+  // older releases run more updates, some of which load pages, in one request).
+  foreach (array_keys($targets) as $entityType) {
+    if (\Drupal::entityTypeManager()->hasDefinition($entityType)) {
+      \Drupal::entityTypeManager()->getStorage($entityType)->resetCache();
+    }
+  }
+  /** @var \Drupal\aincient_pages\PageStore $store */
+  $store = \Drupal::service('aincient_pages.store');
+  foreach (array_splice($sandbox['queue'], 0, 25) as [$entityType, $vid]) {
+    $entity = \Drupal::entityTypeManager()->getStorage($entityType)->loadRevision($vid);
+    if (!$entity instanceof ContentEntityInterface) {
+      continue;
+    }
+    $entity = $entity->getUntranslated();
+    $entity->set('field_component_usage', \Drupal\aincient_pages\UsageIndex::keys($store->resolve($entity)));
+    $entity->setNewRevision(FALSE);
+    $entity->setSyncing(TRUE);
+    $entity->save();
+  }
+  $sandbox['#finished'] = $sandbox['total'] === 0 ? 1 : 1 - count($sandbox['queue']) / $sandbox['total'];
+}
+
+/**
+ * Create the built-in `block` page kind (DECISIONS 0455).
+ *
+ * A composition that is not a page: it governs what a reusable block may
+ * contain. Starts allowing everything (D7 — no block changes on upgrade).
+ * Idempotent: an existing (possibly owner-tuned) block kind is left alone.
+ */
+function aincient_pages_update_10018(): void {
+  $storage = \Drupal::entityTypeManager()->getStorage('page_kind');
+  if ($storage->load('block') === NULL) {
+    $storage->create([
+      'id' => 'block',
+      'label' => 'Block',
+      'hint' => 'A reusable fragment of sections placed on many pages — governs what a block may contain.',
+      'mode' => 'composition',
+      'components' => [],
+      'opener' => '',
+      'limits' => [],
+      'collection_source' => FALSE,
+      'fragment' => TRUE,
+      'removed' => [],
+    ])->save();
+  }
+}
+
+/**
+ * Clear the `media:7` logo/favicon every install shipped but nobody chose.
+ *
+ * config/sync carried `logo`/`favicon: 'media:7'` (a dev-site value exported by
+ * mistake), and the appliance installs from config/sync — so every site was born
+ * pointing at a media id that did not exist yet (the demo seed mints three), and
+ * whatever later became media 7 silently turned into the logo and favicon.
+ *
+ * A key is cleared ONLY when it still holds exactly `media:7` AND media 7 is
+ * either missing or not an `image` media: the Globals picker offers image media
+ * only (MediaRepository), so a block or any other bundle at id 7 cannot have
+ * been chosen. An existing image media 7 is left alone — nothing records when
+ * or whether the owner picked it (the studio re-sends logo/favicon on every
+ * save), and it already shows as their logo, so removing it could undo a real
+ * choice. Every other identity value is untouched.
+ */
+function aincient_pages_update_10019(): \Drupal\Core\StringTranslation\TranslatableMarkup {
+  $token = 'media:7';
+  $config = \Drupal::configFactory()->getEditable('aincient_pages.identity');
+  $keys = array_values(array_filter(['logo', 'favicon'], static fn (string $key): bool => $config->get($key) === $token));
+  if ($keys === []) {
+    return t('Logo and favicon left unchanged.');
+  }
+
+  $media = \Drupal::entityTypeManager()->hasDefinition('media')
+    ? \Drupal::entityTypeManager()->getStorage('media')->load(7)
+    : NULL;
+  if ($media !== NULL && $media->bundle() === 'image') {
+    return t('Logo and favicon left unchanged: @keys still point at image media 7, which may be your own choice. Clear it in the Identity studio if it is not.', ['@keys' => implode(' and ', $keys)]);
+  }
+
+  foreach ($keys as $key) {
+    $config->set($key, '');
+  }
+  $config->save();
+  return t('Cleared the shipped @keys (media:7), which no one had chosen.', ['@keys' => implode(' and ', $keys)]);
+}
+
+/**
+ * Enable the `atelier` module, the new home of the built-in components.
+ *
+ * DECISIONS 0534: the 28 built-ins moved from aincient_pages/components to
+ * atelier/components, so their SDC ids are now `atelier:<name>`. This runs
+ * before any post_update (the stored-name rewrite, 0535) and before
+ * config:import, so no render or rewrite ever runs with the components'
+ * provider missing (plans/namespaced-components-a0-failure-modes.md S1).
+ */
+function aincient_pages_update_10020(): \Drupal\Core\StringTranslation\TranslatableMarkup {
+  $handler = \Drupal::moduleHandler();
+  // Checked even when `atelier` is already enabled: a third-party module of
+  // that name enabled by hand would otherwise pass as the built-ins' home
+  // (A0 review, R-3) — and the rewrite after this maps names onto it.
+  $path = \Drupal::service('extension.list.module')->getPathname('atelier');
+  if (!str_ends_with(dirname($path), 'modules/custom/atelier')) {
+    // A third-party module named `atelier` would take the built-ins' place.
+    throw new \RuntimeException(sprintf('A module named "atelier" at %s clashes with Atelier\'s built-in components. Rename that module, then update again.', dirname($path)));
+  }
+  if ($handler->moduleExists('atelier')) {
+    return t('The atelier module is already enabled.');
+  }
+  \Drupal::service('module_installer')->install(['atelier'], FALSE);
+  return t('Enabled the atelier module (built-in components).');
+}
