@@ -1,0 +1,93 @@
+name: Collection
+status: experimental
+group: 'AIncient Content'
+description: 'A live listing of real content (blog posts), resolved server-side into article-teaser tiles. `mode` strip is a bounded homepage strip; index is the full list page. Content in the HTML, filter state in JS.'
+props:
+  type: object
+  properties:
+    tone:
+      type: string
+      enum: [default, muted, brand, inverted]
+      default: default
+    eyebrow: { type: string }
+    heading: { type: string }
+    subheading: { type: string }
+    columns:
+      type: integer
+      enum: [2, 3, 4]
+      default: 3
+    mode:
+      type: string
+      enum: [strip, index]
+      default: strip
+      description: 'strip = bounded, no filters, no JS; index = the full list (at most one per page).'
+    articles:
+      type: array
+      description: 'Server-resolved article-teaser prop bags. Injected by the renderer — never authored.'
+    total:
+      type: integer
+      description: 'Total matching posts (index mode shows "N of total").'
+    per_page:
+      type: integer
+      description: 'Index mode: how many tiles render before "Load more" (the island chunk size).'
+    hash:
+      type: string
+      description: 'Index mode: the collection query content hash — addresses its JSON index + archive.'
+    json_url:
+      type: string
+      description: 'Index mode: URL of the prefetched JSON index the island re-renders from.'
+    archive_url:
+      type: string
+      description: 'Index mode: URL of the flat archive page (the no-JS + crawler "see everything" link).'
+    cta_url:
+      type: string
+      description: '"View all" target (strip mode) — a page reference token, path, or URL.'
+    cta_label:
+      type: string
+      description: '"View all" label.'
+    empty:
+      type: boolean
+      default: false
+      description: 'Studio-preview placeholder flag — TRUE renders an empty-state note so a strip that resolves to nothing does not simply vanish on the canvas.'
+thirdPartySettings:
+  atelier:
+    api: 1
+    tier: reference
+    order: 30
+    icon: ⊟
+    use: 'A LIVE listing of the site''s own content — resolved from real posts, never typed. mode "strip" is a bounded preview of recent posts for a homepage/landing section ("show recent posts", "latest from the blog"): no filters, ships zero JavaScript, may appear several times on one page — give it a limit and an optional "View all" via cta_url/cta_label. mode "index" is the FULL list page with filtering ("build me a blog page", "a page that lists every post"): AT MOST ONE per page, sized by per_page. Reach for strip when a section previews posts, index when the page IS the list.'
+    props:
+      tone: ''
+      eyebrow: ''
+      heading: ''
+      subheading: ''
+      columns: 2|3|4
+      mode: strip|index
+      source: blog
+      sort: newest|oldest
+      limit: integer
+      per_page: integer
+      cta_label: ''
+      cta_url: ''
+    # Preview fixtures for the Components studio (DECISIONS 0455) — page-schema props.
+    examples:
+      - name: 'Latest posts strip'
+        props:
+          eyebrow: 'From the journal'
+          heading: 'Recent notes from the workshop'
+          columns: 3
+          mode: strip
+          source: blog
+          sort: newest
+          limit: 3
+          cta_label: 'View all posts'
+          cta_url: '/journal'
+      - name: 'Blog index'
+        props:
+          heading: 'All articles'
+          subheading: 'Recipes, behind-the-scenes stories and news from the bakery.'
+          columns: 2
+          mode: index
+          source: blog
+          sort: newest
+          per_page: 12

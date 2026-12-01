@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atelier CMS mark (DECISIONS 0495), export of umbrella brand/masters/atelier-mark-32-color-*.svg.
+     Corners are currentColor so they follow the admin chrome text colour; the stripe keeps its cinnabar. -->
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Atelier CMS" viewBox="-9 -9 128.72 128.72"><path d="M65.328 5.665 L5.562 105.298 L45.635 105.358 L105.299 5.562 Z" fill="#C2452A"/><path d="M56.151 30.981 L52.559 30.981 L34.183 77.371 L28.978 79.098 L28.978 80.143 L43.042 80.143 L43.042 79.098 L36.711 77.474 L42.648 62.220 L59.988 62.220 L64.826 73.258 L70.629 63.552 Z M43.539 59.929 L50.803 41.264 L58.984 59.929 Z" fill="#FFFFFF" fill-rule="evenodd"/><path d="M-0.44 19.56 V-0.44 H19.56" fill="none" stroke="currentColor" stroke-width="4.0" stroke-linecap="square"/><path d="M111.30 91.30 V111.30 H91.30" fill="none" stroke="currentColor" stroke-width="4.0" stroke-linecap="square"/></svg>

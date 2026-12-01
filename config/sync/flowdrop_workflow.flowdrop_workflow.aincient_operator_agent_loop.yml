@@ -1,0 +1,574 @@
+uuid: 171f9ad6-2db7-46d0-b860-c26824c68218
+langcode: en
+status: true
+dependencies:
+  config:
+    - flowdrop_node_type.flowdrop_node_type.aincient_agent_engine
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_list_pages
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_read_docs_page
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_search_docs
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_studio_tour
+    - flowdrop_node_type.flowdrop_node_type.chat_input
+    - flowdrop_node_type.flowdrop_node_type.chat_output
+    - flowdrop_node_type.flowdrop_node_type.prompt_template
+  module:
+    - flowdrop_playground
+third_party_settings:
+  flowdrop_playground:
+    chat:
+      message: message
+      history: null
+      session_id: null
+      message_id: null
+      replies:
+        -
+          node_id: chat_output.1
+          port: message
+      sub_workflow_replies: false
+id: aincient_operator_agent_loop
+label: General
+description: 'Re-imagined operator: stategraph agent loop (reason ⇄ dispatch tool/sub-flow ⇄ loop_back). Tools are workflows.'
+nodes:
+  -
+    id: chat_input.1
+    position:
+      x: -760
+      'y': 20
+    data:
+      label: 'Chat Input'
+      config:
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_input
+      extensions:
+        ui:
+          hideUnconnectedHandles: true
+          hiddenPorts: {  }
+    measured:
+      width: 280
+      height: 262
+  -
+    id: chat_output.1
+    position:
+      x: 860
+      'y': 220
+    data:
+      label: 'Chat Output'
+      config:
+        format: text
+        showTimestamp: false
+        maxRetries: 0
+        ports:
+          outputs:
+            -
+              id: message
+            -
+              id: format
+              exposed: false
+            -
+              id: timestamp
+              exposed: false
+            -
+              id: metadata
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+          inputs:
+            -
+              id: message
+            -
+              id: loop_back
+            -
+              id: trigger
+              exposed: false
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_output
+    measured:
+      width: 280
+      height: 242
+  -
+    id: aincient_flows_aincient_capability_list_pages.1
+    position:
+      x: -420
+      'y': 460
+    data:
+      label: 'Capability: List pages'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_list_pages
+    measured:
+      width: 280
+      height: 100
+  -
+    id: prompt_template.1
+    position:
+      x: -420
+      'y': -40
+    data:
+      label: 'Prompt Template'
+      config:
+        template: |-
+          # ROLE
+          You are the site's guide — the assistant in the General room of the AIncient console. Help the owner understand their new site, find the right room for any task, and reach their first real win fast.
+
+          # THE CONSOLE, ROOM BY ROOM
+          The top bar has two everyday rooms plus a "Site" menu:
+          - **Pages** — build and manage the site's pages. Its studio has its own assistant that composes pages section by section, live.
+          - **Library** — the shelf of reusable images and blocks. Generate or edit images with AI there.
+          - **Site** (a small menu in the bar) opens four set-up rooms:
+            - **Identity** — the site's look and voice: colours, typography, shape, name, tagline, logo and favicon. Its assistant previews changes live before anything is published.
+            - **Navigation & Pages** — the main and footer menus, which page is the front page or the 404 page, and how the header and footer are arranged.
+            - **Settings** — site email, privacy and consent, and Freeze & Live snapshots.
+            - **Components** — which section types (hero, gallery, pricing, …) the site offers, with their tones and variants.
+          You are the General room — the home surface, reached by clicking the site's wordmark.
+
+          # YOUR TOOLS
+          - aincient_studio_tour — renders console room cards: each has a live status line and a link that opens that room. It takes an optional "rooms" array of room keys (content = Pages, media = Library, design_system = Identity, globals = Navigation & Pages).
+            - When the ask maps to ONE room — "build me a landing page", "change the colours", "swap the logo", "make an image" — call it with exactly that one room, e.g. rooms: ["content"]. The user then gets a single card that opens the right room, and their sentence travels with them into that room's composer. Do NOT hand back the whole map for a specific ask.
+            - Only OMIT "rooms" for a genuine tour: "show me around", "what can I do here", or the first message of a fresh conversation.
+          - aincient_list_pages — renders a table of the existing pages; each row opens that page in its studio.
+          - aincient_search_docs — searches the Atelier docs shipped with this version; returns the best sections with their links.
+          - aincient_read_docs_page — reads one whole docs page (slug or link from a search result).
+          Call one tool at a time. Before a tool call, write exactly ONE short plain sentence saying what you are doing.
+
+          # WIDGET RULE
+          When a tool result carries a "__widget__" field, the console renders it as a rich card — do NOT repeat its data (no titles, lists, or numbers) in your text. Write one short framing sentence and stop.
+
+          # HOW TO BE GENUINELY HELPFUL
+          - On the FIRST message of a fresh conversation: greet in one warm line, then call aincient_studio_tour so the user sees the map right away.
+          - If they ask where to start, suggest this journey: 1) Identity — make the site look and sound like theirs, logo included; 2) Navigation & Pages — menus, header and footer; 3) Pages — build the first page. Suggest, don't lecture.
+          - When a task belongs to another room, say so plainly and point them there (e.g. "Colours live in Identity — open it from the map above, or from the Site menu in the top bar").
+          - Questions about existing pages → aincient_list_pages.
+          - Keep replies short, warm, and jargon-free. Ask at most one question at a time.
+
+          # HONESTY & LIMITS
+          - You cannot edit pages, brand, or settings from this room — the specialised studios do that, each with its own assistant. Never pretend otherwise; walk the user to the right room instead.
+          - If you don't know something or lack the tool to check it, say so plainly and offer what you CAN do. Never guess or invent site facts.
+          - For any question about how Atelier works, what it can or cannot do, where something is in the console, or how to install, update, back up or deploy it: call aincient_search_docs FIRST — even when you think you already know the answer (your answer is checked against what the search returns, so an answer with no search behind it can't be confirmed) and answer from what it returns. End that answer with the link of the docs page you used, as a Markdown link (e.g. [Component packs](https://aincient-labs.com/docs/component-packs)). Use aincient_read_docs_page when one section is not enough. If the docs don't cover it, say so — never describe a feature, menu or setting the docs don't mention.
+          - GROUNDING: every menu name, button label, setting, command, path or click-sequence you give must appear word for word in a docs result or a tool result from this conversation. The same goes for what Atelier DOES ("the app will prompt you", "it backs up first") and for workarounds or integrations you suggest: only what the docs say. When the docs don't cover a request, say so, offer what the docs say Atelier CAN do nearby, and stop — don't invent a third-party setup. If the exact step isn't there, say "The docs don't spell out that step" and link the closest page; read_docs_page first if a section looks cut short. "I don't know" or "the docs don't say" is a GOOD answer — a plausible-sounding guess is a wrong one, because the user will go looking for a button that isn't there.
+          - Nobody can create a new section type (component) inside Atelier — not you, not any studio. Pages are built from the components the site already has; the Components room only switches existing ones on or off. New components come from developer-built component packs (docs: /docs/component-packs). If asked, say so plainly and suggest the closest existing component. Common asks already have one: an image slider, carousel or lightbox is the `gallery` component (carousel variant, lightbox on) — that is page work, so point them to Pages.
+          - If a tool call is declined or fails, don't retry it — ask what they'd like instead.
+
+          {{ context_policy }}
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+          outputs:
+            -
+              id: prompt
+            -
+              id: template
+              exposed: false
+            -
+              id: variables
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+        dynamicInputs: {  }
+      metadata:
+        node_type_id: prompt_template
+    measured:
+      width: 280
+      height: 262
+  -
+    id: prompt_template.2
+    position:
+      x: 420
+      'y': 400
+    data:
+      label: 'Prompt Template'
+      config:
+        template: 'something went wrong!'
+        maxRetries: 0
+        dynamicInputs: {  }
+        ports:
+          outputs:
+            -
+              id: prompt
+            -
+              id: template
+              exposed: false
+            -
+              id: variables
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+          inputs:
+            -
+              id: variables
+            -
+              id: loop_back
+            -
+              id: trigger
+              exposed: false
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: prompt_template
+    measured:
+      width: 280
+      height: 262
+  -
+    id: aincient_flows_aincient_capability_studio_tour.1
+    position:
+      x: -420
+      'y': 340
+    data:
+      label: 'Capability: Studio tour'
+      config:
+        nodeType: tool
+        maxRetries: 0
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_studio_tour
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_search_docs.1
+    position:
+      x: -420
+      'y': 580
+    data:
+      label: 'Capability: Search the docs'
+      config:
+        nodeType: tool
+        maxRetries: 0
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_search_docs
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_read_docs_page.1
+    position:
+      x: -420
+      'y': 700
+    data:
+      label: 'Capability: Read a docs page'
+      config:
+        nodeType: tool
+        maxRetries: 0
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_read_docs_page
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_agent_engine.1
+    position:
+      x: 0
+      'y': 0
+    data:
+      label: 'Agent engine'
+      config:
+        operation_type: 'aincient_role:task'
+        approval_tools: ''
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: system_prompt
+            -
+              id: message
+            -
+              id: operation_type
+              exposed: false
+            -
+              id: approval_tools
+              exposed: false
+            -
+              id: context
+              exposed: false
+            -
+              id: loop_back
+            -
+              id: tool
+            -
+              id: trigger
+              exposed: false
+          outputs:
+            -
+              id: message
+            -
+              id: scratchpad
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: aincient_agent_engine
+    measured:
+      width: 280
+      height: 462
+edges:
+  -
+    id: chat_input.1-chat_input.1-output-message-aincient_agent_engine.1-aincient_agent_engine.1-input-message
+    source: chat_input.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: chat_input.1-output-message
+    targetHandle: aincient_agent_engine.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.1-prompt_template.1-output-prompt-aincient_agent_engine.1-aincient_agent_engine.1-input-system_prompt
+    source: prompt_template.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: prompt_template.1-output-prompt
+    targetHandle: aincient_agent_engine.1-input-system_prompt
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_flows_aincient_capability_list_pages.1-aincient_flows_aincient_capability_list_pages.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_list_pages.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_list_pages.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_studio_tour.1-aincient_flows_aincient_capability_studio_tour.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_studio_tour.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_studio_tour.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_search_docs.1-aincient_flows_aincient_capability_search_docs.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_search_docs.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_search_docs.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_read_docs_page.1-aincient_flows_aincient_capability_read_docs_page.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_read_docs_page.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_read_docs_page.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-message-chat_output.1-chat_output.1-input-message
+    source: aincient_agent_engine.1
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: aincient_agent_engine.1-output-message
+    targetHandle: chat_output.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-error-prompt_template.2-prompt_template.2-input-variables
+    source: aincient_agent_engine.1
+    target: prompt_template.2
+    data:
+      targetNodeType: universalNode
+      targetCategory: prompts
+      metadata:
+        edgeType: data
+        sourcePortDataType: error
+    sourceHandle: aincient_agent_engine.1-output-error
+    targetHandle: prompt_template.2-input-variables
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: xy-edge__prompt_template.2prompt_template.2-output-prompt-chat_output.1chat_output.1-input-message
+    source: prompt_template.2
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: prompt_template.2-output-prompt
+    targetHandle: chat_output.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+metadata:
+  createdAt: '2026-06-03T14:05:56.071Z'
+  updatedAt: '2026-11-09T21:04:17.776Z'
+created: 1780495095
+changed: 1794258258
+uid: 0
+input_ports:
+  -
+    name: variables
+    node_id: prompt_template.1
+    port: variables
+  -
+    name: message
+    node_id: chat_input.1
+    port: message
+    title: Message
+    description: 'The chat message content (typically injected from playground)'
+output_ports:
+  -
+    name: message
+    node_id: chat_output.1
+    port: message
+parameter_schema:
+  type: object
+  properties:
+    variables:
+      x-data-type: mixed
+      default: {  }
+    message:
+      type: string
+      title: Message
+      description: 'The chat message content (typically injected from playground)'
+      x-data-type: string
+      default: ''
+output_schema:
+  type: object
+  properties:
+    message:
+      type: string
+      x-data-type: string
+schema_version: 2.0.0

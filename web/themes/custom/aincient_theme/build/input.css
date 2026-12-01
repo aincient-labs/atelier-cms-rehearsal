@@ -1,0 +1,283 @@
+@import "tailwindcss";
+
+/* Scan the theme templates/hooks AND the shared aincient_pages chrome/section
+   components, so this one stylesheet covers everything the theme renders. */
+@source "../templates/**/*.twig";
+@source "../*.theme";
+@source "../../../../modules/custom/atelier/components/**/*.twig";
+
+/* ── Design tokens ─────────────────────────────────────────────────────────
+   The @theme inline var→utility maps + :root base defaults are GENERATED from
+   the shared registry (aincient_pages/design-tokens.yml → tokens.generated.css),
+   so the theme and the page-generation stack stay in lockstep. Edit tokens in
+   design-tokens.yml, not here. */
+@import "../../../../modules/custom/aincient_pages/build/tw-palette.generated.css";
+@import "../../../../modules/custom/aincient_pages/build/tokens.generated.css";
+
+/* Base: readable defaults for Drupal-rendered markup (node content, forms,
+   login) which carry no utility classes of their own. Keeps the theme usable,
+   not just the SDC sections. */
+@layer base {
+  /* Body + heading typography from the type-system tokens (size via the
+     tokenized text-* utilities; weight/leading/tracking via semantic tokens). */
+  body { font-size: var(--body-size); line-height: var(--body-leading); }
+  a { @apply text-primary-on-surface underline underline-offset-4 hover:opacity-80; }
+  h1 { @apply font-display text-3xl; font-weight: var(--heading-weight); letter-spacing: var(--heading-tracking); }
+  h2 { @apply font-display text-2xl; font-weight: var(--heading-weight); letter-spacing: var(--heading-tracking); }
+  h3 { @apply font-display text-xl; font-weight: var(--subheading-weight); }
+  label { @apply block text-sm font-medium; }
+  input[type="text"], input[type="email"], input[type="password"],
+  input[type="search"], input[type="url"], input[type="tel"], input[type="number"],
+  input[type="date"], select, textarea {
+    /* w-full so Drupal's size="60" inputs fit their container (card/form).
+       The focus ring is SOLID: a dimmed ring over a 1px border is the weakest
+       possible indicator on the one screen a keyboard user cannot skip. */
+    @apply w-full max-w-full border border-border bg-background px-3 py-2
+           text-foreground outline-none
+           focus:border-primary focus:ring-2 focus:ring-primary;
+    border-radius: var(--input-radius);
+    /* A field must not out-shout the label naming it, and 2.75rem is a real
+       touch target. 1rem also keeps iOS from zooming the viewport on focus. */
+    font-size: 1rem;
+    min-height: 2.75rem;
+  }
+  button, input[type="submit"], .button {
+    @apply inline-flex items-center justify-center px-5 py-2.5 no-underline transition
+           hover:opacity-90 cursor-pointer;
+    border-radius: var(--button-radius);
+    background: var(--button-bg);
+    color: var(--button-fg);
+    box-shadow: var(--button-shadow);
+    font-weight: var(--button-weight);
+  }
+  /* Status messages — a whisper card whose tint names the mood, ink stays ink.
+     The .messages--{type} classes come from the theme's status-messages
+     override; without a per-type tint an error reads the same as a neutral
+     notice (e.g. a failed login on /user/login). */
+  .messages { @apply mb-6 rounded-lg border border-border bg-muted px-4 py-3 text-sm; }
+  .messages--status {
+    border-color: color-mix(in oklch, #2f855a 35%, var(--border));
+    background: color-mix(in oklch, #2f855a 8%, var(--muted));
+  }
+  .messages--warning {
+    border-color: color-mix(in oklch, #b7791f 40%, var(--border));
+    background: color-mix(in oklch, #b7791f 10%, var(--muted));
+  }
+  .messages--error {
+    border-color: color-mix(in oklch, #c53030 38%, var(--border));
+    background: color-mix(in oklch, #c53030 9%, var(--muted));
+  }
+  .messages ul { margin: 0; padding-left: 1.1rem; }
+  .messages a { font-weight: 600; }
+  .tabs { @apply mb-6 flex gap-2 text-sm; }
+}
+
+/* ── Primitives: tabs, forms, cards ────────────────────────────────────────
+   Brand the markup Drupal emits (local tasks, form items) using stable core
+   classes, so login/admin/node pages get real containers — not bare lists. */
+@layer components {
+  /* In-page anchor wrapper (a section's `anchor` prop → id): land a #jump with
+     breathing room rather than flush to the viewport edge. */
+  .ain-anchor { scroll-margin-top: 4.5rem; }
+  /* Local tasks → pill tab bar. */
+  .ain-tabs { @apply mb-8; }
+  .ain-tabs__list { @apply flex flex-wrap gap-1 border-b border-border pb-3; }
+  .ain-tab { @apply list-none; }
+  .ain-tab a {
+    @apply inline-block px-4 py-1.5 text-sm font-medium no-underline
+           text-muted-foreground transition hover:bg-muted hover:text-foreground;
+    border-radius: var(--tabs-radius);
+  }
+  .ain-tab a.is-active { @apply bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground; }
+  .ain-tabs--secondary .ain-tabs__list { @apply border-0 pb-0; }
+
+  /* Form primitives: spacing + readable description + action row. */
+  .form-item { @apply mb-4; }
+  .form-item > label,
+  .form-item__label { @apply mb-1 block; }
+  .form-item .description,
+  .form-item__description,
+  .description { @apply mt-1.5 text-sm text-muted-foreground; }
+  .form-actions { @apply mt-6 flex flex-wrap items-center gap-3; }
+
+  /* Card primitive + the auth forms (login / register / reset) as a card.
+     Radius/shadow/border + density-driven padding come from component tokens. */
+  .ain-card {
+    @apply border bg-card;
+    border-radius: var(--card-radius);
+    box-shadow: var(--card-shadow);
+    border-color: var(--card-border);
+    padding: calc(2rem * var(--density));
+  }
+
+  /* ── Auth screens (login / password reset / register) ────────────────────
+     DIRECTION C1 (DECISIONS 0422): an ink identity panel beside the form from
+     1024px up. The panel wears the SITE's ink + primary — never Atelier's
+     brand; a user's site never inherits ours. Markup: page--auth.html.twig.
+
+     The auth forms are NOT cards here: they sit directly on the form column's
+     paper, so the card's border/shadow/padding are explicitly cleared. */
+  .user-login-form,
+  .user-pass,
+  .user-register-form {
+    @apply border-0 bg-transparent p-0;
+    box-shadow: none;
+    max-width: none;
+  }
+
+  /* The ground the card sits on. */
+  .ain-auth-screen {
+    min-height: 100svh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    @apply bg-muted;
+    padding-inline: 1.5rem;
+    padding-block: 3rem;
+    /* The consent banner is fixed at the highest z-index in the document and is
+       253px tall; on a short phone it covered the submit button with nothing to
+       scroll. consent.js publishes its height — reserve it so the button is
+       always reachable. 0 when no banner is shown. */
+    padding-block-end: calc(3rem + var(--ain-consent-h, 0px));
+  }
+
+  /* The card itself: one column (the form) until the panel appears at 1024px. */
+  .ain-auth-card {
+    width: 100%;
+    max-width: 26rem;
+    display: grid;
+    grid-template-columns: 1fr;
+    overflow: hidden;
+    @apply border bg-card;
+    border-color: var(--card-border);
+    border-radius: var(--card-radius);
+    /* NOT var(--card-shadow): a brand whose card shadow resolves to a fully
+       transparent colour leaves the front door as a hairline on a near-identical
+       ground (the defect this screen was rebuilt to fix). Mixed from the site's
+       own ink so it stays the site's light — diffuse, never a glow. */
+    box-shadow:
+      0 1px 2px color-mix(in oklab, var(--foreground) 7%, transparent),
+      0 12px 32px -12px color-mix(in oklab, var(--foreground) 24%, transparent);
+  }
+
+  .ain-auth-main {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2.5rem 2rem;
+  }
+  .ain-auth-inner { width: 100%; max-width: 22rem; }
+
+  .ain-auth-id { @apply mb-7 flex flex-col items-start gap-2; }
+  .ain-auth-id__logo { @apply h-10 w-auto; }
+  .ain-auth-id__name {
+    @apply font-mono text-xs uppercase text-muted-foreground;
+    letter-spacing: 0.15em;
+  }
+
+  .ain-auth-heading {
+    @apply mb-6 font-display text-foreground;
+    font-size: 2rem;
+    line-height: 1.1;
+    font-weight: var(--heading-weight);
+    letter-spacing: var(--heading-tracking);
+  }
+
+  .ain-auth-alt { @apply mt-6 text-sm text-muted-foreground; }
+  /* Maintenance mode: core's message, set as body copy under the heading. */
+  .ain-auth-message { @apply text-base text-muted-foreground; line-height: 1.6; }
+  .ain-auth-alt a { @apply font-medium text-foreground underline underline-offset-4 hover:no-underline; }
+
+  /* Full-width primary action: the obvious next step, and a real target. */
+  .ain-auth-screen .form-actions { @apply mt-7; }
+  .ain-auth-screen .form-actions input[type="submit"],
+  .ain-auth-screen .form-actions .button { @apply w-full; min-height: 2.75rem; }
+
+  /* The identity panel. Hidden below 1024px — DROPPED, not stacked above the
+     form, which would push the button back under the consent banner. */
+  .ain-auth-panel { display: none; }
+
+  @media (min-width: 1024px) {
+    .ain-auth-card {
+      max-width: 60rem;
+      grid-template-columns: 1fr 1fr;
+      min-height: 30rem;
+    }
+    .ain-auth-main { padding: 3rem 3rem; }
+    /* The form is FIRST in the DOM (so it is the first tab stop) and placed
+       right by `order`. Never reorder these in the template. */
+    .ain-auth-panel { order: -1; }
+    .ain-auth-id { display: none; }
+
+    .ain-auth-panel {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 2.5rem;
+      padding: 3rem 2.75rem;
+      background: var(--foreground);
+      color: var(--background);
+    }
+    /* The one flourish: a single diagonal swipe of the site's own primary,
+       bleeding off both edges. Decoration only — never a focus target. */
+    .ain-auth-panel::after {
+      content: "";
+      position: absolute;
+      right: -2rem;
+      top: -60%;
+      width: 12rem;
+      height: 230%;
+      background: var(--primary);
+      opacity: 0.13;
+      transform: rotate(28deg);
+      pointer-events: none;
+    }
+    .ain-auth-panel > * { position: relative; z-index: 1; }
+    .ain-auth-panel__logo { @apply h-12 w-auto; }
+    .ain-auth-panel__name {
+      @apply font-display;
+      font-size: 1.75rem;
+      line-height: 1.15;
+      font-weight: var(--heading-weight);
+      letter-spacing: var(--heading-tracking);
+    }
+    /* On a dark tone, secondary text stays FULL on-colour and is separated by
+       size and tracking — an opacity dim here fails AA (see DECISIONS 0376). */
+    .ain-auth-panel__tagline { @apply mt-3 text-sm; max-width: 28ch; }
+    .ain-auth-panel__foot {
+      @apply font-mono text-xs uppercase;
+      letter-spacing: 0.14em;
+    }
+  }
+}
+
+/* Long-form article styling — scoped to node content only (NOT forms/admin),
+   so it doesn't bleed into the rest of the site. (no plugin dependency). */
+@layer components {
+  .prose-aincient,
+  .node__content { @apply text-[1.075rem]; line-height: var(--prose-leading); }
+  .prose-aincient > * + *,
+  .node__content > * + * { margin-top: 1.3em; }
+  .prose-aincient h2,
+  .node__content h2 { @apply font-display text-2xl mt-12 mb-4; font-weight: var(--heading-weight); letter-spacing: var(--heading-tracking); }
+  .prose-aincient h3,
+  .node__content h3 { @apply font-display text-xl mt-8 mb-3; font-weight: var(--subheading-weight); }
+  .prose-aincient p,
+  .node__content p { @apply opacity-90; }
+  .prose-aincient a,
+  .node__content a { @apply text-primary-on-surface underline underline-offset-4 hover:opacity-80; }
+  .prose-aincient ul,
+  .node__content ul { @apply list-disc pl-6 space-y-2 opacity-90; }
+  .prose-aincient ol,
+  .node__content ol { @apply list-decimal pl-6 space-y-2 opacity-90; }
+  .prose-aincient blockquote,
+  .node__content blockquote { @apply border-l-4 border-primary/40 pl-5 italic opacity-80; }
+  .prose-aincient code,
+  .node__content code { @apply rounded bg-muted px-1.5 py-0.5 text-[0.9em]; }
+  .prose-aincient img,
+  .node__content img { @apply rounded-xl my-8 max-w-full ring-1 ring-border; }
+  .prose-aincient hr,
+  .node__content hr { @apply my-10 border-border; }
+}

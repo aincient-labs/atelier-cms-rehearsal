@@ -1,0 +1,39 @@
+# Keep the build context small: the image rebuilds core/contrib/vendor via
+# `composer install`, so none of these need to be sent to the daemon.
+.git
+.dev
+.ddev
+vendor
+web/core
+web/modules/contrib
+web/modules/engine
+web/profiles/contrib
+web/themes/contrib
+web/libraries
+**/node_modules
+web/sites/*/files
+web/sites/*/settings.php
+web/sites/*/settings.ddev.php
+*.sql
+*.sql.gz
+# The custom modules' front-end SOURCE trees never run in the appliance — the
+# runtime loads only the pre-built bundles under js/dist/ (aincient_chat.libraries.yml
+# references js/dist/*, not chat-ui/). Keeping the React source out shrinks the
+# volatile custom-modules layer by ~80% (~2.2 MB → ~0.5 MB), so a code-only pull is
+# smaller. (js/dist/THIRD-PARTY-NOTICES.txt still ships for attribution.)
+# The same holds for a studio module's ui/ source (web/modules/studio): the one
+# console build compiles it into aincient_chat/js/dist, and the image never runs it.
+web/modules/custom/*/chat-ui
+web/modules/studio/*/ui
+# macOS finder cruft — 50+ of these otherwise ride into the image.
+**/.DS_Store
+# Our own test trees (PHPUnit, fixtures, test modules) never run in the appliance;
+# CI runs them from the checkout, not the image (DECISIONS 0510). The Dockerfile
+# strips contrib/engine/vendor tests the same way.
+web/modules/custom/**/tests
+# A shared package's own vendor/ (from a standalone `composer install` in
+# packages/<x>, docs/packages.md) is dev-only; the image resolves through the
+# root vendor/.
+web/modules/custom/*/packages/*/vendor
+web/modules/studio/**/tests
+web/themes/custom/**/tests

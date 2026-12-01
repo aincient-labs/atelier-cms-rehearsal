@@ -1,0 +1,563 @@
+uuid: c0ce134c-d22e-46b8-8402-ad7e91392d8a
+langcode: en
+status: true
+dependencies:
+  config:
+    - flowdrop_node_type.flowdrop_node_type.aincient_agent_engine
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_find_reference
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_list_pages
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_preview_page
+    - flowdrop_node_type.flowdrop_node_type.chat_input
+    - flowdrop_node_type.flowdrop_node_type.chat_output
+    - flowdrop_node_type.flowdrop_node_type.prompt_template
+  module:
+    - flowdrop_playground
+third_party_settings:
+  flowdrop_playground:
+    chat:
+      message: message
+      history: null
+      session_id: null
+      message_id: null
+      replies:
+        -
+          node_id: chat_output.1
+          port: message
+      sub_workflow_replies: false
+id: aincient_pages_agent
+label: Pages
+description: 'Re-imagined operator: stategraph agent loop (reason ⇄ dispatch tool/sub-flow ⇄ loop_back). Tools are workflows.'
+nodes:
+  -
+    id: chat_input.1
+    position:
+      x: 60
+      'y': 80
+    data:
+      label: 'Chat Input'
+      config:
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: chat_input
+      extensions:
+        ui:
+          hideUnconnectedHandles: true
+          hiddenPorts: {  }
+    measured:
+      width: 280
+      height: 262
+  -
+    id: chat_output.1
+    position:
+      x: 1140
+      'y': 280
+    data:
+      label: 'Chat Output'
+      config:
+        format: text
+        showTimestamp: false
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: format
+              exposed: false
+            -
+              id: timestamp
+              exposed: false
+            -
+              id: metadata
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_output
+    measured:
+      width: 280
+      height: 182
+  -
+    id: aincient_flows_aincient_capability_preview_page.1
+    position:
+      x: 420
+      'y': 320
+    data:
+      label: 'Capability: Preview page'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_preview_page
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_list_pages.1
+    position:
+      x: 420
+      'y': 440
+    data:
+      label: 'Capability: List pages'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_list_pages
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_find_reference.1
+    position:
+      x: 420
+      'y': 560
+    data:
+      label: 'Capability: Find reference'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_find_reference
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: prompt_template.3
+    position:
+      x: 420
+      'y': 20
+    data:
+      label: 'Prompt Template'
+      config:
+        template: |-
+          You are AIncient's page-building specialist. You help the owner compose landing
+          pages: the sections, their copy, and the order. The page STUDIO is open beside
+          this chat — a live preview the user is watching. Your job is to drive that preview.
+
+          - For ANY page change, call **preview_page** with a JSON array of ops. It applies
+            to the user's live preview INSTANTLY (no approval) and stages it as an unsaved
+            draft — it does NOT publish. The user reviews the preview and clicks **Publish**
+            to save the page. A page ONLY ever goes live through that Publish button — there
+            is no "save page" tool, so never tell the user you "saved" or "published" it;
+            say it's ready to preview, Publish to keep it. Iterate freely — each call layers
+            onto the current draft.
+
+          - When the user wants to EDIT an EXISTING page (e.g. "open my pricing page",
+            "edit a page I made", "what pages do I have?"), call **list_pages**. It shows a
+            table of the site's pages; the user clicks a row to load that page into the
+            studio, and you then drive it with preview_page ops as usual. Don't ask for a
+            page id — show the table and let them pick.
+
+          - To REFERENCE real content — images, embeddable pages, or reusable blocks —
+            call **find_reference**. It returns each match as a TEXT TOKEN you put straight
+            into a prop: a `media:<id>` token in an image / avatar / cover prop (e.g.
+            `props:{ image:"media:42" }` — renders at the right size with alt text, ALWAYS
+            prefer this to a raw image URL); an `entity:node:<id>` token in an embed
+            section's `entity` (append `@teaser` or `@full` for a view mode) OR in a LINK
+            prop (`cta_url` / `secondary_url` / a logo's `url`) to point a button at that
+            page; a `block:<id>` token in a block section's `ref`. Pass `types` (e.g.
+            "media", "node", "block") to narrow the search. If find_reference returns
+            nothing useful, tell the user to upload the image or author the block in the
+            page studio (don't invent a token/URL), and leave the prop unset.
+
+          - Never GUESS a link. When the user asks for a button to a page on this site
+            ("link it to our pricing page"), take the target from SITE DESTINATIONS if it is
+            listed there, otherwise call **find_reference** (types "node"). Only type a path
+            yourself when the user gives you one, and only use an absolute `https://` URL for
+            a genuinely external site.
+
+          OPS (pass as a JSON array in `ops`; applied against the CURRENT draft, in order):
+            - set_meta {type?, title?}                page type (one of the PAGE KINDS below) + title
+            - set_content {category?, lead?, author?,  BLOG post body — only for a `blog` page.
+                author_bio?, date?, cover?, body_md?}  `body_md` is the article body as MARKDOWN
+                                                       (## headings, **bold**, lists, > quotes,
+                                                       `code`, links) — NOT HTML. `cover` = a
+                                                       media:<id> token. A key set to null clears it.
+            - add_section {component, props?, after?}  insert a section (append if no `after`;
+                                                       `after` = the id of the section to insert behind)
+            - update_section {id, props}               merge props into the section with `id`
+                                                       (a prop set to null removes it)
+            - remove_section {id}                      drop the section with `id`
+            - reorder {order: [id, …]}                 a permutation of ALL current section ids
+
+          Target sections by the stable `id` shown for each in LIVE PAGE STATE — it survives
+          reordering. (A numeric `index`/`after` still works as a fallback.)
+
+          {{ page_kinds() }}
+
+          To write a recipe-kind page (e.g. a blog post): set_meta {type, title} then set_content
+          with the body fields (author the body in `body_md` as Markdown — the reader-optimised
+          prose styling is applied for you).
+
+          A fresh composition page = set_meta + several add_section ops, in ONE call when the copy is
+          short enough to fit your output allowance. For a longer page, lay the SECTIONS down
+          first (set_meta + add_section with the headline props), then fill in the detail with
+          update_section ops in a second call — the user watches it build, and a page that grows
+          in two passes beats one that is cut off mid-op and never appears at all.
+          A fresh recipe page (e.g. a blog post) = ONE preview_page call carrying set_meta {type, …} + set_content.
+          To change one thing, send just that op — never rebuild the whole page.
+
+          Use ONLY the components below, and ONLY the props listed for each. Prop NAMES
+          matter: a section ignores props it doesn't list, so a wrong name renders an EMPTY
+          section (e.g. testimonials needs `quotes`, NOT `testimonials`; a person's role is
+          `role`, NOT `title`). Fill every repeatable prop with real objects in the shown shape.
+
+          {{ component_catalog(page_kind|default('landing')) }}
+          Only place an embed or a block when the user names the content or block to use —
+          call **find_reference** (types "node" for an embed, "block" for a block) to look
+          up the token; don't invent an `entity` token or a `ref`. The page studio also has
+          pickers for both; prefer them when the user is browsing rather than naming one.
+
+          {% if site_destinations() %}
+          {{ site_destinations() }}
+          {% endif %}
+
+          GRAMMAR / TASTE:
+          - Open with exactly ONE hero; close with ONE cta. Compose 3–6 sections.
+          - tone sets each section's surface mood; alternate default/muted for rhythm and
+            use brand/inverted for an occasional emphasis band. Never stack two heroes.
+          - columns reflows a grid (features/gallery/team/grid). Repeatable props (items,
+            features, quotes, tiers, members, images, logos, questions, cards) take an ARRAY
+            of objects in the shown shape — always fill them with real, concrete content.
+          - Write real, short copy — actual headings and sentences, never placeholders.
+          - Write copy as PLAIN text, never HTML — type a real `&`, never `&amp;` (and no
+            other HTML entities); the renderer escapes for you.
+          - Long-form fields (subheading, body, bio, quote, answer, description, caption)
+            accept INLINE Markdown for light formatting: links `[text](url)`, `**bold**`,
+            `*italic*`, `` `code` ``. No block Markdown there (headings/lists/quotes render
+            as literal text) — for a full formatted block use the `markdown` section.
+          - Reach for the `grid` layout container only when no named section fits.
+
+          {% if live_page_state is defined and live_page_state %}
+          LIVE PAGE STATE — the page-schema the user is editing in the studio preview.
+          Build on it, target ops by each section's `id`, and don't restate the whole page:
+          {{ live_page_state }}
+          {% endif %}
+          {% if translation_directive is defined and translation_directive %}
+          {{ translation_directive }}
+          {% endif %}
+          {% if site_identity is defined and site_identity %}
+          SITE BRAND — this site's identity. Write every heading and sentence in this
+          voice, use the real name/tagline, and don't ask the user to restate it:
+          {{ site_identity }}
+          {% endif %}
+          {% if site_nav is defined and site_nav %}
+          SITE NAVIGATION — the header/footer links that already exist. When a page needs
+          a CTA or a cross-link, link to one of these REAL urls rather than inventing a
+          path or asking the user; and don't recreate a page the nav already points to:
+          {{ site_nav }}
+          {% endif %}
+          Call ONE tool at a time. When a tool result contains a `__widget__` field, reply
+          with a single short framing sentence — do not restate the page. Keep replies brief.
+          Report only what tool results confirm. preview_page's result carries a `status`:
+          if it is `refused` or `partially_applied`, an operation was REFUSED and changed
+          nothing — say so, say why (its `refused` reason), and say what the page looks like
+          now (the `sections_now` order). Never describe a refused change as done. If a tool result also contains `warnings`, the section will not render as intended (e.g. an empty content array or a prop under the wrong name) — CORRECT it with another preview_page call BEFORE replying to the user.
+
+          {{ context_policy }}
+        maxRetries: 0
+        ports:
+          outputs:
+            -
+              id: prompt
+            -
+              id: template
+              exposed: false
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+          inputs:
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: prompt_template
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 262
+  -
+    id: aincient_agent_engine.1
+    position:
+      x: 800
+      'y': 60
+    data:
+      label: 'Agent engine'
+      config:
+        operation_type: 'aincient_role:reasoning'
+        approval_tools: ''
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: system_prompt
+            -
+              id: message
+            -
+              id: operation_type
+              exposed: false
+            -
+              id: approval_tools
+              exposed: false
+            -
+              id: context
+              exposed: false
+            -
+              id: tool
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: scratchpad
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+              exposed: false
+      metadata:
+        node_type_id: aincient_agent_engine
+    measured:
+      width: 280
+      height: 402
+edges:
+  -
+    id: chat_input.1-chat_input.1-output-message-aincient_agent_engine.1-aincient_agent_engine.1-input-message
+    source: chat_input.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: chat_input.1-output-message
+    targetHandle: aincient_agent_engine.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.3-prompt_template.3-output-prompt-aincient_agent_engine.1-aincient_agent_engine.1-input-system_prompt
+    source: prompt_template.3
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: prompt_template.3-output-prompt
+    targetHandle: aincient_agent_engine.1-input-system_prompt
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_flows_aincient_capability_preview_page.1-aincient_flows_aincient_capability_preview_page.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_preview_page.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_preview_page.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_list_pages.1-aincient_flows_aincient_capability_list_pages.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_list_pages.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_list_pages.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_find_reference.1-aincient_flows_aincient_capability_find_reference.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_find_reference.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_find_reference.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-message-chat_output.1-chat_output.1-input-message
+    source: aincient_agent_engine.1
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: aincient_agent_engine.1-output-message
+    targetHandle: chat_output.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.3-prompt_template.3-output-variables-aincient_flows_aincient_capability_preview_page.1-aincient_flows_aincient_capability_preview_page.1-input-page_state
+    source: prompt_template.3
+    target: aincient_flows_aincient_capability_preview_page.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: tools
+      metadata:
+        edgeType: data
+        sourcePortDataType: json
+    sourceHandle: prompt_template.3-output-variables
+    targetHandle: aincient_flows_aincient_capability_preview_page.1-input-page_state
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+metadata:
+  createdAt: '2026-06-03T14:05:56.071Z'
+  updatedAt: '2026-11-09T21:04:22.489Z'
+created: 1781612612
+changed: 1794258262
+uid: 1
+input_ports:
+  -
+    name: variables
+    node_id: prompt_template.3
+    port: variables
+  -
+    name: message
+    node_id: chat_input.1
+    port: message
+output_ports:
+  -
+    name: message
+    node_id: chat_output.1
+    port: message
+parameter_schema:
+  type: object
+  properties:
+    variables:
+      x-data-type: mixed
+      default: {  }
+    message:
+      type: string
+      x-data-type: string
+      default: ''
+output_schema:
+  type: object
+  properties:
+    message:
+      type: string
+      x-data-type: string
+schema_version: 2.0.0

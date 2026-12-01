@@ -1,0 +1,246 @@
+aincient_pages.brand:
+  type: config_object
+  label: 'AIncient Foundations (design tokens)'
+  mapping:
+    tokens:
+      type: sequence
+      label: 'Design token overrides'
+      sequence:
+        type: string
+        label: 'Token value'
+    font_families:
+      type: sequence
+      label: 'Web font families to load'
+      sequence:
+        type: string
+        label: 'Family name'
+    font_delivery:
+      type: string
+      label: 'Brand font delivery (google = consent-gated Google Fonts | selfhost = vendored to our origin)'
+    status:
+      type: mapping
+      label: 'Brand design-intent status (shared by the studio + the brand agent)'
+      mapping:
+        stage:
+          type: string
+          label: 'Design stage (ideating | guided | polish)'
+        locked:
+          type: boolean
+          label: 'Whether the brand is settled — no sweeping / cross-axis changes'
+
+aincient_pages.identity:
+  type: config_object
+  label: 'AIncient brand identity'
+  mapping:
+    guidelines:
+      type: mapping
+      label: 'Brand guidelines'
+      mapping:
+        name:
+          type: label
+          label: 'Brand name'
+        tagline:
+          type: label
+          label: 'Tagline'
+        description:
+          type: string
+          label: 'Description'
+        tone:
+          type: string
+          label: 'Tone of voice'
+        imagery_style:
+          type: string
+          label: 'Imagery style (art direction for generated/selected images)'
+        imagery_avoid:
+          type: string
+          label: 'Imagery to avoid'
+    logo:
+      type: string
+      label: 'Logo media token (media:<id>, or empty)'
+    favicon:
+      type: string
+      label: 'Favicon media token (media:<id>, or empty)'
+    footer_note:
+      type: label
+      label: 'Footer note'
+    build_with:
+      type: boolean
+      label: 'Show the "Build with Atelier" line on the auth screens'
+    site:
+      type: mapping
+      label: 'Site information (overrides system.site at runtime; empty = shipped default)'
+      mapping:
+        mail:
+          type: email
+          label: 'Site email address'
+        front:
+          type: string
+          label: 'Front page (entity:node:<id> token, or empty)'
+        page_403:
+          type: string
+          label: '403 (access denied) page (entity:node:<id> token, or empty)'
+        page_404:
+          type: string
+          label: '404 (not found) page (entity:node:<id> token, or empty)'
+
+aincient_pages.chrome:
+  type: config_object
+  label: 'AIncient chrome layout (header/footer arrangement)'
+  mapping:
+    header:
+      type: mapping
+      label: 'Header layout'
+      mapping:
+        logo_position:
+          type: string
+          label: 'Logo position (left|center)'
+        logo_size:
+          type: string
+          label: 'Logo size (small|medium|large)'
+        sticky:
+          type: boolean
+          label: 'Stick the header to the top on scroll'
+        nav_alignment:
+          type: string
+          label: 'Nav alignment (end|center|start)'
+    footer:
+      type: mapping
+      label: 'Footer layout'
+      mapping:
+        layout:
+          type: string
+          label: 'Footer layout (inline|stacked)'
+        logo_size:
+          type: string
+          label: 'Logo size (small|medium|large)'
+        show_tagline:
+          type: boolean
+          label: 'Show the tagline under the footer name'
+        show_credit:
+          type: boolean
+          label: 'Show the "Built with Atelier" credit line'
+
+aincient_pages.settings:
+  type: config_object
+  label: 'AIncient pages settings'
+  mapping:
+    translation:
+      type: mapping
+      label: 'Page translation governance'
+      mapping:
+        default_mode:
+          type: string
+          label: 'Default layout mode for new translations (symmetric|asymmetric)'
+        allow_divergence:
+          type: boolean
+          label: 'Whether a translation may diverge to its own (asymmetric) layout'
+
+# The block media source (DECISIONS 0137): a global block stored as Media. The
+# source_configuration is just the source field (the content-overlay field), so
+# it reuses core's field_aware base exactly as the file/image sources do.
+media.source.aincient_block_fragment:
+  type: media.source.field_aware
+  label: '"Global block" media source configuration'
+
+# The page_kind config entity (plans/byo-components.md W2): one CONTEXT of the
+# composition grammar. Site-owned (config_ignore-fenced); the two defaults ship
+# from config/install. The compiler treats every reference as never-fatal.
+aincient_pages.page_kind.*:
+  type: config_entity
+  label: 'Page kind'
+  mapping:
+    id:
+      type: machine_name
+      label: 'ID'
+    label:
+      type: label
+      label: 'Label'
+    hint:
+      type: string
+      label: 'One-line picker/agent hint'
+    mode:
+      type: string
+      label: 'Composition mode (composition|recipe)'
+      constraints:
+        Choice: [composition, recipe]
+    components:
+      type: sequence
+      label: 'Component narrowing map (empty = whole discovered palette)'
+      sequence:
+        type: mapping
+        label: 'Per-component narrowing'
+        mapping:
+          variants:
+            type: sequence
+            label: 'Allowed variants (subset of declared; empty = all)'
+            sequence:
+              type: string
+          tones:
+            type: sequence
+            label: 'Allowed tones (subset of declared; empty = all)'
+            sequence:
+              type: string
+    opener:
+      type: string
+      label: 'Required first section (empty = unconstrained)'
+    limits:
+      type: sequence
+      label: 'Per-component placement limits'
+      sequence:
+        type: integer
+        label: 'Maximum placements'
+    collection_source:
+      type: boolean
+      label: 'Whether a collection may list pages of this kind'
+    include_new:
+      type: boolean
+      nullable: true
+      label: 'Offer components the map does not name (null = legacy: empty map offers all)'
+    fragment:
+      type: boolean
+      label: 'A composition that is not a page (the block kind) — never offered as a page type'
+    removed:
+      type: sequence
+      label: 'Deny list: components this kind never offers (applied after the allow list)'
+      sequence:
+        type: string
+
+# The site-wide constraint layer (plans/byo-components.md W1b, decision #2):
+# tones/variants/components REMOVED across every kind — one decision, one home.
+# Narrowing-only and never-fatal; empty (or absent) = no-op. Site-owned config,
+# fenced from config:import beside the page kinds.
+aincient_pages.site_constraint:
+  type: config_object
+  label: 'Site component constraint'
+  mapping:
+    components:
+      type: sequence
+      label: 'Components removed site-wide'
+      sequence:
+        type: string
+    tones:
+      type: sequence
+      label: 'Tones removed site-wide'
+      sequence:
+        type: string
+    variants:
+      type: sequence
+      label: 'Per-component variants removed site-wide'
+      sequence:
+        type: sequence
+        label: 'Removed variants'
+        sequence:
+          type: string
+    component_tones:
+      type: sequence
+      label: 'Per-component tones removed site-wide (on top of the global tones removal)'
+      sequence:
+        type: sequence
+        label: 'Removed tones'
+        sequence:
+          type: string
+    overrides_off:
+      type: sequence
+      label: 'Built-in components rendered as the ORIGINAL although a pack overrides them (SDC ids, e.g. atelier:hero)'
+      sequence:
+        type: string

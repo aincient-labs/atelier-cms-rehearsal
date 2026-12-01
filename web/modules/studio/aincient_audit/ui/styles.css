@@ -1,0 +1,217 @@
+/*
+ * The Checks studio's stylesheet (plans/studio-modules.md Phase E) — bundled by
+ * the ONE console build through `ui/index.tsx`'s import. Every class here is
+ * prefixed `.ain-checks` / `.ain-checks-*` / `.ain-checks__*` (the studio CSS
+ * guard, `studio-css.test.ts`); the findings report block that used to be
+ * `.ain-audit__*` is `.ain-checks-audit__*` now. No raw colours, no opacity
+ * dimming (0376) — muted text uses the faint/dim text tokens.
+ *
+ * The rail is the findings report beside the SHARED page preview (core's, reached
+ * through the sdk): summary counts, per-check groups, per-finding fix actions.
+ */
+
+.ain-checks__body { flex: 1; min-height: 0; overflow-y: auto; }
+.ain-checks__loading { padding: 16px 14px; font-size: var(--ain-font-size-md); color: var(--ain-color-text-muted); }
+
+.ain-checks-audit { display: flex; flex-direction: column; }
+.ain-checks-audit__summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 14px; border-bottom: 1px solid var(--ain-color-border);
+}
+.ain-checks-audit__url {
+  font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ain-checks-audit__url:hover { color: var(--ain-color-text); text-decoration: underline; }
+.ain-checks-audit__url:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+/* Which copy the report read (DECISIONS 0450) — a quiet line, full-width so it
+   never squeezes the counts. */
+.ain-checks-audit__audited { flex-basis: 100%; order: -1; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-checks-audit__counts { display: inline-flex; gap: 6px; flex: none; }
+/* Severity counts are STATE LINES — ink text led by an 8px square in the
+   state colour; no fill, no pill, no border. */
+.ain-checks-audit__count {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-sm); color: var(--ain-color-text);
+}
+.ain-checks-audit__count::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ain-checks-state, var(--ain-color-text-muted)); }
+.ain-checks-audit__count[data-severity="fail"] { --ain-checks-state: var(--ain-color-danger); }
+.ain-checks-audit__count[data-severity="warn"] { --ain-checks-state: var(--ain-color-warning); }
+.ain-checks-audit__count[data-severity="pass"] { --ain-checks-state: var(--ain-color-success); }
+
+.ain-checks-audit__check { padding: 0 0 6px; }
+.ain-checks-audit__checkhead {
+  margin: 0; padding: 12px 14px 8px;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500; color: var(--ain-color-text-muted);
+}
+.ain-checks-audit__findings { list-style: none; margin: 0; padding: 0; }
+/* One column, no badge gutter: status rides the kicker line so the title and
+   value get the rail's full width. */
+.ain-checks-audit__finding { padding: 10px 14px; border-top: 1px solid var(--ain-color-border); }
+.ain-checks-audit__badge {
+  flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-sm); color: var(--ain-color-text);
+}
+/* Findings never shout: the severity is the square, the word stays ink. */
+.ain-checks-audit__badge::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ain-checks-state, var(--ain-color-text-muted)); }
+.ain-checks-audit__badge[data-severity="fail"] { --ain-checks-state: var(--ain-color-danger); }
+.ain-checks-audit__badge[data-severity="warn"] { --ain-checks-state: var(--ain-color-warning); }
+.ain-checks-audit__badge[data-severity="pass"] { --ain-checks-state: var(--ain-color-success); }
+.ain-checks-audit__finding-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* The row's kicker: status · axis (meta / content / structure) · who changed it —
+   one sentence-case line above the title; a category is a label, not a badge. */
+.ain-checks-audit__kicker {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-bottom: 1px;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-sm); font-weight: 400;
+  line-height: 1.5; color: var(--ain-color-text-muted);
+}
+.ain-checks-audit__kicker > * + *::before { content: "·"; margin-right: 6px; color: var(--ain-color-text-muted); }
+/* Status = ink word + an 8px square in the severity colour, so it never relies
+   on colour alone. */
+.ain-checks-audit__status { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; color: var(--ain-color-text); }
+.ain-checks-audit__status::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ain-checks-state, var(--ain-color-text-muted)); }
+.ain-checks-audit__status[data-severity="fail"] { --ain-checks-state: var(--ain-color-danger); }
+.ain-checks-audit__status[data-severity="warn"] { --ain-checks-state: var(--ain-color-warning); }
+.ain-checks-audit__status[data-severity="pass"],
+.ain-checks-audit__status[data-severity="fixed"] { --ain-checks-state: var(--ain-color-success); }
+.ain-checks-audit__finding-title { font-size: var(--ain-font-size-md); font-weight: 500; }
+.ain-checks-audit__finding-detail { font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-checks-audit__finding-loc { font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted); }
+/* Folds the passing findings away — the rail leads with what needs action. */
+.ain-checks-audit__passtoggle {
+  display: block; width: 100%; text-align: left;
+  padding: 8px 14px; border: 0; border-top: 1px solid var(--ain-color-border);
+  background: none; cursor: pointer;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 400; color: var(--ain-color-text-muted);
+}
+.ain-checks-audit__passtoggle:hover { color: var(--ain-color-text); }
+.ain-checks-audit__passtoggle:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: -2px; }
+
+/* --- checks studio: per-finding fix actions --- */
+/* "Fix all" sits under the summary counts, full-width so it reads as the primary
+   batch action for the whole report. */
+.ain-checks-audit__fixall { align-self: stretch; justify-content: center; margin-top: 6px; }
+/* A check head can carry a "Fix this check" button on its right. */
+.ain-checks-audit__checkhead-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Per-finding action row (Fix with AI / Edit) under the finding text. */
+.ain-checks-audit__finding-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+/* Inline manual editor (title field) revealed under a finding. */
+.ain-checks-audit__manual { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ain-checks-audit__manual-btns { display: flex; gap: 6px; }
+/* Live character gauge under a meta field (matches the audit's length guidance);
+   in-range turns positive, out-of-range stays muted. */
+.ain-checks-audit__manual-count { font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted); align-self: flex-end; }
+.ain-checks-audit__manual-count[data-ok="true"] { color: var(--ain-color-success); }
+
+/* --- checks studio: the review loop (DECISIONS 0453) --- */
+/* "Fixed in draft": the server graded the unsaved draft and the finding is gone
+   or passing — the moss square, so it reads as resolved but not yet saved. */
+.ain-checks-audit__badge[data-severity="fixed"],
+.ain-checks-audit__count[data-severity="fixed"] { --ain-checks-state: var(--ain-color-success); }
+.ain-checks-audit__finding[data-selected] { background: var(--ain-color-accent-tint); box-shadow: inset 2px 0 0 var(--ain-color-accent); }
+/* A resolved row, closed: one line — status, the field's name, its value
+   (truncated). The axis word drops; who changed it stays. */
+.ain-checks-audit__finding[data-compact] { padding-block: 7px; }
+.ain-checks-audit__finding[data-compact] .ain-checks-audit__rowhead {
+  flex-direction: row; align-items: baseline; gap: 8px; white-space: nowrap;
+}
+.ain-checks-audit__finding[data-compact] .ain-checks-audit__kicker { flex: none; flex-wrap: nowrap; margin: 0; }
+.ain-checks-audit__finding[data-compact] .ain-checks-audit__dim { display: none; }
+.ain-checks-audit__finding[data-compact] .ain-checks-audit__finding-title { flex: none; }
+.ain-checks-audit__finding[data-compact] .ain-checks-audit__value {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ain-color-text-muted);
+}
+/* The row's text is the select toggle: a bare button, laid out as the body. */
+.ain-checks-audit__rowhead {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ain-checks-audit__rowhead:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+/* Who changed the field: Atelier (the agent) or You — a quiet word beside the title. */
+.ain-checks-audit__origin {
+  margin-left: 6px; vertical-align: 1px;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
+}
+/* In the kicker the origin is a word, not a chip. */
+.ain-checks-audit__kicker .ain-checks-audit__origin { margin: 0; padding: 0; border: 0; vertical-align: baseline; font-size: inherit; }
+.ain-checks-audit__origin[data-origin="agent"] { color: var(--ain-color-text); }
+/* The field's current draft value, one line. */
+.ain-checks-audit__value {
+  font-size: var(--ain-font-size-sm); color: var(--ain-color-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ain-checks-audit__value[data-empty] { color: var(--ain-color-text-muted); }
+/* The selected row, opened: diff, gauge, Revert. */
+.ain-checks-audit__detail { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.ain-checks-audit__detail-note { margin: 4px 0 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-checks-audit__diff { margin: 0; font-size: var(--ain-font-size-sm); line-height: 1.5; overflow-wrap: anywhere; }
+/* Removed text is struck through in muted ink (a deletion is not an error, so
+   no red); added text sits in ink on the well. */
+.ain-checks-audit__diff del { color: var(--ain-color-text-muted); text-decoration: line-through; }
+.ain-checks-audit__diff ins { text-decoration: none; color: var(--ain-color-text); background: var(--ain-color-accent-tint); }
+/* Screen-reader-only text (the chip's "changed by" lead-in). */
+.ain-checks-audit__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* --- checks studio: reviewing staged changes (DECISIONS 0453, S2) --- */
+/* The change banner: what is staged, what needs you, how far you've read, and
+   Previous / Next (J / K). Sticky, so the walk controls stay in reach. */
+.ain-checks-audit__banner {
+  position: sticky; top: 0; z-index: 1;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  padding: 8px 14px; border-bottom: 1px solid var(--ain-color-border);
+  background: var(--ain-color-surface-raised); font-size: var(--ain-font-size-sm);
+}
+.ain-checks-audit__banner-text { flex: 1 1 auto; min-width: 0; }
+.ain-checks-audit__banner-text strong { font-weight: 600; color: var(--ain-color-warning); }
+.ain-checks-audit__banner-nav { display: inline-flex; gap: 2px; }
+.ain-checks-audit__meter { display: inline-flex; align-items: center; gap: 6px; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-checks-audit__meter-bar {
+  display: inline-block; width: 48px; height: 4px; border-radius: 0; overflow: hidden;
+  background: var(--ain-color-border);
+}
+.ain-checks-audit__meter-bar > span { display: block; height: 100%; background: var(--ain-color-accent); transition: width .2s; }
+/* Needs you · Changed · All. */
+.ain-checks-audit__filters { margin: 8px 14px 4px; align-self: flex-start; }
+/* The count inherits its button's colour: muted at rest, on-accent when pressed
+   (a muted count on the ink fill failed AA — audit N8). */
+.ain-checks-audit__filtercount { margin-left: 4px; font-variant-numeric: tabular-nums; color: inherit; }
+.ain-checks-audit__empty { margin: 6px 14px 12px; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+/* A finding the last fix turn sent that still fails. */
+.ain-checks-audit__finding[data-needs-you] { box-shadow: inset 2px 0 0 var(--ain-color-warning); }
+/* An opened group (the Share card, 0453 S4): one block per tag, and a link
+   finding's list of places it is written. */
+.ain-checks-audit__members { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ain-checks-audit__member {
+  display: flex; flex-direction: column; gap: 2px; padding: 6px 0 0;
+  border-top: 1px solid var(--ain-color-border);
+}
+.ain-checks-audit__member-head { display: flex; align-items: center; gap: 8px; }
+.ain-checks-audit__member-label { flex: 1; min-width: 0; font-size: var(--ain-font-size-sm); font-weight: 500; }
+.ain-checks-audit__locations { margin: 0; padding-left: 16px; font-size: var(--ain-font-size-sm); }
+.ain-checks-audit__locations li { margin: 2px 0; }
+.ain-checks-audit__needs { margin: 4px 0 0; font-size: var(--ain-font-size-sm); color: var(--ain-color-warning); }
+.ain-checks-audit__replylink {
+  padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+  color: var(--ain-color-text); text-decoration: underline; text-underline-offset: 2px;
+}
+.ain-checks-audit__replylink:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+
+/* --- checks studio: the canvas lenses (DECISIONS 0453, S3) --- */
+/* Search result / Share card: the saved page beside the draft (stacked when
+   the canvas is narrow), then the findings the lens covers. */
+.ain-checks-lens { display: flex; flex-direction: column; gap: 18px; padding: 18px var(--ain-space-gutter); }
+.ain-checks-lens__pair { display: grid; gap: 16px; grid-template-columns: minmax(0, 560px); justify-content: center; }
+.ain-checks-lens__pair[data-compare] { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.ain-checks-lens__side { margin: 0; min-width: 0; }
+.ain-checks-lens__cap {
+  margin: 0 0 8px; font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500; color: var(--ain-color-text-muted);
+}
+.ain-checks-lens__rows { list-style: none; margin: 0 auto; padding: 0; width: 100%; max-width: 560px; display: flex; flex-direction: column; border-top: var(--ain-rule-row); }
+.ain-checks-lens__pair[data-compare] + .ain-checks-lens__rows { max-width: none; }
+.ain-checks-lens__row {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px;
+  border: 0; border-bottom: var(--ain-rule-row); border-radius: 0; background: none;
+  color: var(--ain-color-text); font: inherit; font-size: var(--ain-font-size-sm); text-align: left; cursor: pointer;
+}
+.ain-checks-lens__row:hover { background: var(--ain-color-surface-raised); }
+.ain-checks-lens__row:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
