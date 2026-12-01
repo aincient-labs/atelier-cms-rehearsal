@@ -119,6 +119,8 @@ final class AccountControllerTest extends KernelTestBase {
    * GET carries the editable snapshot and flags current-password for non-admins.
    */
   public function testGetSnapshot(): void {
+    // Planted failure (release lane m2-e3): the gate must turn red on this.
+    $this->assertSame(1, 2, 'Planted failing assertion (m2-e3).');
     $account = $this->createUser([], 'replica', FALSE);
     $account->setEmail('replica@example.com')->save();
     $this->setCurrentUser($account);
