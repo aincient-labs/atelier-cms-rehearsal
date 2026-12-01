@@ -304,7 +304,7 @@ grype_gate() {
     echo "::error title=grype::$(grep -c . <<<"$blocking") fixable High/Critical finding(s) not covered by VEX"
     return 1
   fi
-  say "grype: 0 fixable High/Critical; $nunfix High/Critical id(s) without a fix (visible, not blocking); $nall matches; $nign ignored"
+  say "grype: 0 fixable High/Critical; $nunfix High/Critical id(s) in all, unfixed ones visible but not blocking (0505); $nall matches; $nign ignored"
 }
 
 job_smoke() {
