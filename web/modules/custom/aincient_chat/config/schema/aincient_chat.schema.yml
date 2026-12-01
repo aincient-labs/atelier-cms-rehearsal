@@ -1,0 +1,61 @@
+aincient_chat.settings:
+  type: config_object
+  label: 'AIncient chat settings'
+  mapping:
+    features:
+      type: mapping
+      label: 'Operator flags with no UI (a studio that ships off is in disabled_studios, not here — DECISIONS 0440)'
+      mapping:
+        technical_detail:
+          type: boolean
+          label: 'Show engine detail in the console work trail (node/type ids, wiring steps, router status) — operator debugging only; ships off'
+    default_studio:
+      type: string
+      label: 'The studio a fresh console session opens in'
+    api_base:
+      type: string
+      label: 'Override for the console JSON-API prefix (decoupled backend); empty = same base as the SPA'
+    disabled_studios:
+      type: sequence
+      label: 'Studios switched OFF (absent = on; data stays, routes 403, owned capabilities refused — DECISIONS 0430)'
+      sequence:
+        type: string
+        label: 'Studio ID'
+    studios:
+      type: sequence
+      label: 'Studio → agents map'
+      sequence:
+        type: mapping
+        label: 'Studio'
+        mapping:
+          agents:
+            type: sequence
+            label: 'Agents (FlowDrop workflows) in this studio'
+            sequence:
+              type: string
+              label: 'Workflow ID'
+          default:
+            type: string
+            label: 'Default agent for this studio'
+    workflow_metadata:
+      type: sequence
+      label: 'Per-flow welcome customisation'
+      sequence:
+        type: mapping
+        label: 'Flow presentation'
+        mapping:
+          welcome:
+            type: label
+            label: 'Welcome heading'
+          description:
+            type: label
+            label: 'Welcome description'
+          sample_asks:
+            type: sequence
+            label: 'Sample asks'
+            sequence:
+              type: label
+              label: 'Sample ask'
+          freeform_only:
+            type: boolean
+            label: 'Freeform only (no sample asks)'

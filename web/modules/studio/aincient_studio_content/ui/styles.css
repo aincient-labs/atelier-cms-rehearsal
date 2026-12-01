@@ -1,0 +1,234 @@
+/* The Content studio's own styles (plans/studio-modules.md Phase E.4, DECISIONS
+   0435) — the page composer rail: the section stack and its hover-revealed
+   controls, the insert seams and the searchable component picker, the global-
+   block cards and the Body ｜ Presence facet switch. Every class here is
+   prefixed `.ain-content-` (studio-css.test.ts); the rail also USES the
+   console's shared classes (.ain-field, .ain-studio__*, .ain-panel__*,
+   .ain-menu__*, .ain-pagepick — the kit's reference picker shares that list),
+   which stay in the console stylesheet. The shared page preview, the content
+   browser and the Presence cards are core's and keep their rules there. */
+
+/* Insertion point between section cards (and at the top / end): an always-visible
+   "+" that sits on the seam between two cards (it's fine for it to overlap them)
+   and opens the searchable component picker at that exact index. Replaces the old
+   flat chip-wall (didn't scale; append-only). */
+.ain-content-insert {
+  position: relative; display: flex; align-items: center; justify-content: center;
+  height: 6px; margin: 0; z-index: 1;
+}
+/* On hover the seam fills with the well spanning the gap (the "+" sits
+   on it) — an unmistakable insert target, vs a thin line that reads as broken. */
+.ain-content-insert::before {
+  content: ""; position: absolute; left: 6px; right: 6px; top: 50%; transform: translateY(-50%);
+  height: 18px; border-radius: var(--ain-radius-md);
+  background: var(--ain-color-accent-tint);
+  visibility: hidden;
+}
+.ain-content-insert:hover::before { visibility: visible; }
+/* The chip idiom (matches .ain-chip): square, one hairline that darkens to
+   ink on hover — no shadow. */
+.ain-content-insert__btn {
+  position: relative; display: inline-flex; align-items: center; gap: 5px;
+  padding: 1px 7px; font: inherit; font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted);
+  background: var(--ain-color-bg); border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
+  cursor: pointer; transition: border-color .1s, color .1s;
+}
+.ain-content-insert__btn:hover { border-color: var(--ain-color-text); color: var(--ain-color-text); }
+.ain-content-insert__btn:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+.ain-content-insert__btn svg { width: var(--ain-size-icon-sm); height: var(--ain-size-icon-sm); }
+/* Prominent variant — the empty-state / first-section trigger (gets its own row;
+   no seam bar — it's a standalone button, not a between-cards target). */
+.ain-content-insert--prominent { height: auto; margin: 8px 0; }
+.ain-content-insert--prominent .ain-content-insert__btn { padding: 7px 12px; font-size: var(--ain-font-size-sm); }
+.ain-content-insert--prominent::before { display: none; }
+/* Active — the gap expands to a full-width block holding the picker. Lift it
+   above the neighbouring seam buttons (z-index 1) so they can't overlap it, and
+   drop the seam line so it doesn't draw across the picker. */
+.ain-content-insert--active { display: block; height: auto; margin: 6px 0; z-index: 5; }
+.ain-content-insert--active::before { display: none; }
+
+/* Searchable component picker, opened inline at an insertion point. */
+.ain-content-picker {
+  border: 1px solid var(--ain-color-border); border-radius: var(--ain-radius-md);
+  background: var(--ain-color-surface); overflow: hidden;
+}
+.ain-content-picker__search {
+  width: 100%; border: 0; border-bottom: 1px solid var(--ain-color-border);
+  border-radius: 0; background: var(--ain-color-surface-raised);
+}
+.ain-content-picker__list { display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; }
+.ain-content-picker__empty { padding: 12px; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+.ain-content-picker__item {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%; text-align: left; cursor: pointer;
+  padding: 8px 12px; background: none; border: 0; border-bottom: 1px solid var(--ain-color-border);
+}
+.ain-content-picker__item:last-child { border-bottom: none; }
+.ain-content-picker__item:hover { background: var(--ain-color-surface-raised); }
+.ain-content-picker__item:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: -2px; }
+.ain-content-picker__ico { flex: none; display: flex; width: 16px; margin-top: 2px; color: var(--ain-color-text-muted); }
+.ain-content-picker__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+/* The component name is read while scanning the picker (and varies per row), so
+   it's the legible body font. */
+.ain-content-picker__name { font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500; color: var(--ain-color-text); }
+.ain-content-picker__use { font-size: var(--ain-font-size-xs); color: var(--ain-color-text-muted); line-height: 1.3; }
+/* Provenance (W6): components from add-on modules sit under a small group
+   header, each row carrying a subtle chip. Built-in rows render untouched. */
+.ain-content-picker__grouphead {
+  padding: 6px 12px 4px; font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500; color: var(--ain-color-text-muted);
+  background: var(--ain-color-surface-raised); border-bottom: 1px solid var(--ain-color-border);
+}
+.ain-content-picker__prov {
+  display: inline-block; margin-left: 6px; padding: 0 5px; vertical-align: 1px;
+  font-size: var(--ain-font-size-xs); font-weight: 400; line-height: 1.6;
+  color: var(--ain-color-text-muted);
+}
+
+/* The section STACK is a ledger (R3, 0516): hairline rows on the rail's own
+   paper, no frame around the stack. An open row carries a 2px ink bar and its
+   fields sit under the head on the same paper. Content at rest; the grip and
+   ⋯ surface on hover. */
+.ain-content-secstack { border-block: var(--ain-rule-row); }
+.ain-content-secstack > .ain-content-section + .ain-content-section { border-top: var(--ain-rule-row); }
+/* An in-stack insert picker gets its own breathing room between rows. */
+.ain-content-secstack > .ain-content-insert--active { margin: 6px; }
+.ain-content-section { background: none; }
+.ain-content-section[data-open] { box-shadow: inset 2px 0 0 var(--ain-color-text); }
+/* The head is a flex row: hover grip · a full-width toggle · dirty · ⋯.
+   (Controls are siblings of the toggle, not nested — no button-in-button.) */
+.ain-content-section__head { display: flex; align-items: center; gap: 2px; padding: 0 6px 0 2px; }
+.ain-content-section__head:hover { background: var(--ain-color-surface-raised); }
+.ain-content-section__toggle:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: -2px; }
+/* The drag grip — hidden at rest (visibility, so it also leaves the tab order
+   until the row is hovered), revealed by the row hover. */
+.ain-content-section__grip {
+  flex: none; display: grid; place-items: center; width: 16px; align-self: stretch;
+  color: var(--ain-color-text-muted); cursor: grab; visibility: hidden;
+}
+.ain-content-section__grip svg { width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); }
+.ain-content-section__head:hover .ain-content-section__grip { visibility: visible; }
+.ain-content-section__grip:active { cursor: grabbing; }
+.ain-content-section__toggle {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
+  margin: 0; padding: 7px 4px 7px 2px; border: 0; background: none; text-align: left; cursor: pointer;
+  font: inherit; color: var(--ain-color-text);
+}
+/* Name over its fact line — an outline of names, not machinery. */
+.ain-content-section__cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0; }
+.ain-content-section__name {
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500;
+  color: var(--ain-color-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ain-content-section__sum {
+  min-width: 0; font-family: var(--ain-font-body); font-size: var(--ain-font-size-sm);
+  color: var(--ain-color-text-muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Chevron points down when open; rotates to point right when collapsed. */
+.ain-content-section__chev { width: 12px; height: 12px; flex: none; color: var(--ain-color-text-muted); transition: transform .12s; }
+.ain-content-section__toggle[aria-expanded="false"] .ain-content-section__chev { transform: rotate(-90deg); }
+/* Unsaved-change count on a section-card head — survives collapse so a folded
+   card still advertises the edits (and per-field markers) inside it. Mirrors
+   the brand studio's .ain-card__dirty. */
+.ain-content-section__dirty {
+  flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 5px;
+  font-size: var(--ain-font-size-xs); font-weight: 500; line-height: 1; color: var(--ain-color-text);
+  border-radius: 0; box-shadow: inset 0 0 0 1px var(--ain-color-warning);
+}
+/* "No longer offered" (DECISIONS 0455): a kept slot whose component / variant /
+   tone the kind stopped offering. A state line — ink text led by an ochre 8px
+   square (the square replaces the glyph); never opacity. */
+.ain-content-section__retired {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 16px; padding: 0;
+  font-size: var(--ain-font-size-xs); font-weight: 400; line-height: 1; white-space: nowrap; color: var(--ain-color-text);
+}
+.ain-content-section__retired::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ain-color-warning); }
+.ain-content-section__retired svg { display: none; }
+/* A one-line notice is a row (R5): an ochre bar and the words, no box. */
+.ain-content-section__retirednote {
+  display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; padding: 4px 0 4px 10px;
+  box-shadow: inset 2px 0 0 var(--ain-color-warning);
+}
+.ain-content-section__retirednote p { flex: 1; margin: 0; font-size: var(--ain-font-size-sm); line-height: 1.4; color: var(--ain-color-text-muted); }
+.ain-content-section__retirednote strong { font-weight: 500; color: var(--ain-color-text); }
+/* The row's ⋯ — hover-revealed like the grip; holds reorder/insert/remove. */
+.ain-content-section__more { flex: none; visibility: hidden; }
+.ain-content-section__head:hover .ain-content-section__more,
+.ain-content-section__more:focus-visible,
+.ain-content-section__more[data-open] { visibility: visible; }
+.ain-content-section__more svg { width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); }
+/* The editing body sits on the same paper as its head (R1), indented past the ink bar. */
+.ain-content-section__body { padding: 0 8px 12px 12px; }
+/* The first field in the body — selected by position: naming the kit's shared
+   field class here would break the studio CSS rule. */
+.ain-content-section__body > :first-child { margin-top: 8px; }
+.ain-content-section__noprops { margin: 8px 0 4px; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted); }
+/* One quiet append affordance closes the stack. */
+.ain-content-addsec {
+  display: inline-flex; align-items: center; gap: 5px; margin-top: 6px;
+  padding: 5px 8px; border: 0; background: none; border-radius: var(--ain-radius-md);
+  font: inherit; font-size: var(--ain-font-size-sm); color: var(--ain-color-text-muted);
+}
+.ain-content-addsec:hover { color: var(--ain-color-text); }
+.ain-content-addsec:focus-visible { outline: 2px solid var(--ain-color-focus-ring); outline-offset: 2px; }
+.ain-content-addsec svg { width: var(--ain-size-icon-sm); height: var(--ain-size-icon-sm); }
+
+/* Blocks are ledger rows (R3): a hairline above each, no box. */
+.ain-content-block {
+  border-top: var(--ain-rule-row); padding: 8px 0; display: flex; flex-direction: column; gap: 6px;
+}
+.ain-content-block__head { display: flex; align-items: center; gap: 6px; }
+.ain-content-block__pick { flex: 1; min-width: 0; }
+.ain-content-block__type {
+  flex: 1; font-family: var(--ain-font-body); font-size: var(--ain-font-size-md); font-weight: 500; color: var(--ain-color-text-muted);
+}
+.ain-content-block__props { display: flex; flex-direction: column; gap: 6px; }
+
+/* Repeatable rows: a hover grip (drag) + a stacked remove / move up / move down
+   column. Same grip idiom as the section stack; the buttons are the keyboard
+   path, always in the tab order. */
+.ain-content-row__grip {
+  flex: none; display: grid; place-items: center; width: 14px; align-self: stretch;
+  color: var(--ain-color-text-muted); cursor: grab; visibility: hidden;
+}
+.ain-content-row__grip svg { width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); }
+.ain-content-row:hover > .ain-content-row__grip { visibility: visible; }
+.ain-content-row__grip:active { cursor: grabbing; }
+.ain-content-row__actions { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.ain-content-row__move svg { width: var(--ain-size-icon-md); height: var(--ain-size-icon-md); }
+
+/* The Checks row (DECISIONS 0454): the saved page's audit counts and the way
+   into Checks — a rail row because it changes nothing, it opens another
+   studio. Counts are the Checks rail's state lines. */
+.ain-content-checks {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--ain-color-border);
+  font-size: var(--ain-font-size-sm);
+}
+.ain-content-checks__head { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }
+.ain-content-checks__head svg { font-size: var(--ain-size-icon-md); color: var(--ain-color-text-muted); }
+.ain-content-checks__counts { display: inline-flex; gap: 6px; }
+.ain-content-checks__count {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--ain-font-body); font-size: var(--ain-font-size-sm); color: var(--ain-color-text);
+}
+.ain-content-checks__count::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ain-content-state, var(--ain-color-text-muted)); }
+.ain-content-checks__count[data-severity="fail"] { --ain-content-state: var(--ain-color-danger); }
+.ain-content-checks__count[data-severity="warn"] { --ain-content-state: var(--ain-color-warning); }
+.ain-content-checks__count[data-severity="pass"] { --ain-content-state: var(--ain-color-success); }
+.ain-content-checks__muted { color: var(--ain-color-text-muted); font-size: var(--ain-font-size-sm); }
+.ain-content-checks__open { margin-left: auto; }
+
+/* "Add to menu" (atelier-cms#35) — a rail row in the Checks row's metric. */
+.ain-content-menu {
+  padding: 8px 12px; border-bottom: 1px solid var(--ain-color-border);
+  font-size: var(--ain-font-size-sm);
+}
+.ain-content-menu__line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.ain-content-menu__open { margin-left: auto; }
+.ain-content-menu__added { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--ain-color-text); }
+.ain-content-menu__review svg { font-size: var(--ain-size-icon-sm); }
+.ain-content-menu__form { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.ain-content-menu__actions { display: flex; justify-content: flex-end; gap: 6px; }
+.ain-content-menu__note { margin: 2px 0 0; }
+.ain-content-menu__error { color: var(--ain-color-danger); font-size: var(--ain-font-size-sm); }

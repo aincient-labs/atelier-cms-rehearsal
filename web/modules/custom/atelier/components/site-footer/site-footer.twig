@@ -1,0 +1,29 @@
+{# Layout variant from the chrome config (see ChromeRepository). #}
+{% set stacked = (layout|default('inline')) == 'stacked' %}
+{% set logo_height = {'small': 'h-5', 'medium': 'h-7', 'large': 'h-10'}[logo_size|default('medium')]|default('h-7') %}
+<footer class="bg-[var(--site-footer-bg)] text-[var(--site-footer-fg)]">
+  <div class="mx-auto max-w-7xl px-6 py-12 flex flex-col gap-6 {{ stacked ? 'items-center text-center' : 'md:flex-row md:items-center md:justify-between' }}">
+    <div class="flex items-center gap-3 {{ stacked ? 'flex-col' : '' }}">
+      {% if logo_url %}<img src="{{ logo_url }}" alt="{{ name|default('AIncient') }}" class="{{ logo_height }} w-auto">{% endif %}
+      <div>
+        <p class="font-display text-lg font-bold">{{ name|default('AIncient') }}</p>
+        {% if tagline and (show_tagline ?? true) %}<p class="mt-1 text-sm">{{ tagline }}</p>{% endif %}
+      </div>
+    </div>
+    {% if nav %}
+      <nav aria-label="Footer" class="{{ stacked ? 'flex justify-center' : '' }}">
+        {{ include('atelier:menu', { items: nav, name: 'footer', variant: 'footer' }, with_context = false) }}
+      </nav>
+    {% endif %}
+  </div>
+  <div class="border-t border-background/15">
+    <div class="mx-auto max-w-7xl px-6 py-4 text-xs flex flex-col gap-1 {{ stacked ? 'items-center text-center' : 'sm:flex-row sm:items-center sm:justify-between' }}">
+      <span>{{ note|default('AIncient') }}</span>
+      {% if (show_credit ?? true) and credit and credit.label %}
+        <span>Made with <span aria-hidden="true">♥</span> using
+          <a href="{{ credit.href|default('#') }}" class="underline underline-offset-2 hover:opacity-100" target="_blank" rel="noopener noreferrer">{{ credit.label }}</a>
+        </span>
+      {% endif %}
+    </div>
+  </div>
+</footer>

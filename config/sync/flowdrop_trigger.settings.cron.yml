@@ -1,0 +1,5 @@
+_core:
+  default_config_hash: zYDzCAcp3-qmjU3QjiY7Sfgv_KBzBHKezOEA950Su4Q
+enabled: false
+allowed_event_types: {  }
+max_workflows_per_run: 0

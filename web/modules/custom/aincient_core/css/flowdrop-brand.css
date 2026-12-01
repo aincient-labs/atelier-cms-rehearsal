@@ -1,0 +1,150 @@
+/**
+ * Atelier brand layer over the FlowDrop workflow editor / playground.
+ *
+ * The third backend surface to wear Atelier chrome (after the React console
+ * and the Studio Backend admin). The FlowDrop editor is a fullscreen takeover
+ * page (`body.fd-fullscreen-page`) that SUPPRESSES the Drupal admin toolbar,
+ * outside the Studio Backend theme — so this surface ships its own brand layer.
+ *
+ * Mechanism: FlowDrop is driven by a clean `--fd-*` semantic token system
+ * (design-tokens.css -> theme-layer.css). We remap those tokens onto the
+ * Atelier console palette (the `--ain-*` tokens generated from
+ * `aincient_core/tokens`, docs/console-tokens.md), the override point the FlowDrop docs intend for
+ * themes. Loaded in the `theme` CSS bucket (via hook_library_info_alter
+ * attaching us to `flowdrop_ui_components/flowdrop`), so we cascade after the
+ * Svelte bundle's `component`-bucket flowdrop.css and win.
+ *
+ * Identity: the Monograph app tier (DECISIONS 0500/0501) — paper and ink,
+ * 1px hairlines instead of shadows, square corners, IBM Plex Sans, ink as the
+ * only highlight. Shadows survive only on what sits above the canvas
+ * (menus, popovers, the settings modal).
+ *
+ * Polarity: FlowDrop's own tokens are LIGHT-default — design-tokens.css sets
+ * `:root {light}` then `[data-theme="dark"] {dark}` (dark wins by order when
+ * the attribute is set). We mirror that exact shape, and loading later we win
+ * in each mode: light resolves to our `:root`, dark to our `[data-theme]`.
+ * Both are branded because the operator can flip the editor theme from
+ * FlowDrop's Settings -> Theme panel. Only the surface neutrals + shadow ink
+ * differ per mode; the ink accent, the Plex body font and the square corners are
+ * mode-agnostic.
+ *
+ * @see docs/brand.md (console look) · docs/console-tokens.md
+ */
+
+/* =========================================================================
+   MODE-AGNOSTIC BRAND — body font + square corners. These live on `:root`
+   (always matches) and are NOT redefined per mode, so they hold in both light
+   and dark.
+   ========================================================================= */
+:root {
+  /* Body / UI font — IBM Plex Sans replaces Inter (0500). Delivered by the
+     library's self-hosted external font entry (never Google). */
+  --fd-font-family-sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+
+  /* Square corners — the console's radius scale is 0 (0500). */
+  --fd-radius-sm: var(--ain-radius-sm);
+  --fd-radius-md: var(--ain-radius-md);
+  --fd-radius-lg: var(--ain-radius-lg);
+  --fd-radius-xl: var(--ain-radius-xl);
+  --fd-radius-2xl: var(--ain-radius-xl);
+
+  /* Status badges are square too — no pills. */
+  --fd-badge-radius: var(--ain-radius-md);
+}
+
+/* =========================================================================
+   THE PALETTE is css/flowdrop-tokens.generated.css (listed before this file in
+   the `flowdrop_brand` library), generated from aincient_core/tokens/*.json:
+   `:root` is paper, `[data-theme="dark"]` is the dark mode, mirroring
+   FlowDrop's own light-default / attribute-dark shape. The canvas is the flat
+   page ground (the gradient wash is retired, 0500).
+   ========================================================================= */
+:root,
+[data-theme="dark"] {
+  --ain-flowdrop-canvas: var(--ain-color-bg);
+}
+
+/* =========================================================================
+   TOKEN REMAP — map the per-mode `--ain-*` palette onto FlowDrop's `--fd-*`.
+   Written once on `:root` (and `[data-theme="dark"]`, so we out-order the
+   FlowDrop dark block for the few tokens it also sets). The `--ain-*` vars
+   resolve to whichever mode is active, so this single map serves both.
+
+   Status semantics (success/warning/danger) are LEFT at FlowDrop's mode-correct
+   defaults — meaning colours are deliberately distinct from the ink accent. We only recolour the brand accent family + neutrals + shadows.
+   ========================================================================= */
+:root,
+[data-theme="dark"] {
+  /* Surfaces */
+  --fd-background: var(--ain-color-surface);
+  --fd-foreground: var(--ain-color-text);
+  --fd-muted: var(--ain-color-bg);
+  --fd-muted-foreground: var(--ain-color-text-muted);
+  --fd-subtle: var(--ain-color-surface-raised);
+  --fd-card: var(--ain-color-surface);
+  --fd-card-foreground: var(--ain-color-text);
+  --fd-header: var(--ain-color-surface);
+  --fd-header-foreground: var(--ain-color-text);
+  --fd-header-gradient: var(--ain-color-surface);
+  --fd-surface-tint: var(--ain-color-accent-tint);
+
+  /* Borders */
+  --fd-border: var(--ain-color-border);
+  --fd-border-muted: var(--ain-color-surface-raised);
+  --fd-border-strong: var(--ain-color-border-strong);
+  --fd-node-border: var(--ain-color-border);
+  --fd-node-border-hover: var(--ain-color-border-strong);
+
+  /* Ink is the one highlight. Primary + accent + ring + info all resolve to
+     ink; success/warning/danger keep their own meaning colours. The foreground
+     on the accent is the on-accent role (paper), which flips with the mode. */
+  --fd-primary: var(--ain-color-accent);
+  --fd-primary-hover: var(--ain-color-accent-hover);
+  --fd-primary-foreground: var(--ain-color-on-accent);
+  --fd-primary-muted: var(--ain-color-accent-tint);
+  --fd-accent: var(--ain-color-accent);
+  --fd-accent-hover: var(--ain-color-accent-hover);
+  --fd-accent-foreground: var(--ain-color-on-accent);
+  --fd-accent-muted: var(--ain-color-accent-tint);
+  --fd-ring: var(--ain-color-focus-ring);
+  --fd-info: var(--ain-color-accent);
+  --fd-info-muted: var(--ain-color-accent-tint);
+
+  --fd-secondary: var(--ain-color-surface-raised);
+  --fd-secondary-hover: var(--ain-color-border);
+  --fd-secondary-foreground: var(--ain-color-text);
+
+  /* Canvas backdrop (flat). Node-port contrast rings
+     (--fd-handle-border) and the modal scrim (--fd-backdrop) keep FlowDrop's
+     mode-correct defaults. */
+  --fd-layout-background: var(--ain-flowdrop-canvas);
+
+  /* Scrollbars */
+  --fd-scrollbar-thumb: var(--ain-color-border);
+  --fd-scrollbar-thumb-hover: var(--ain-color-border-strong);
+  --fd-scrollbar-track: var(--ain-color-bg);
+
+  /* Edges — selected snaps to ink in both modes. */
+  --fd-edge-trigger-selected: var(--ain-color-accent);
+  --fd-edge-data-selected: var(--ain-color-accent);
+  --fd-edge-loopback-selected: var(--ain-color-accent);
+
+  /* Shadows: the two small steps (nodes, cards, inputs, canvas FABs — things
+     ON the canvas) are flat; hairlines carry them. The two large steps (menus,
+     popovers, the settings modal — things ABOVE it) take the console's overlay
+     shadow. A zero shadow, not `none`, so a var() inside a shadow list stays
+     valid. */
+  --fd-shadow-sm: 0 0 0 0 transparent;
+  --fd-shadow-md: 0 0 0 0 transparent;
+  --fd-shadow-lg: 0 26px 46px -22px color-mix(in oklch, var(--ain-color-shadow) 50%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
+  --fd-shadow-xl: 0 34px 60px -30px color-mix(in oklch, var(--ain-color-shadow) 55%, transparent), 0 0 0 1px color-mix(in oklch, var(--ain-color-shadow) 8%, transparent);
+
+  /* Header lift = a clean flat hairline (no drop shadow). */
+  --fd-header-shadow: 0 1px 0 var(--ain-color-border);
+}
+
+/* The few box-shadows the bundle hardcodes (not driven by the scale): the
+   left sidebar's soft right-edge glow -> flat hairline border instead. */
+.flowdrop-main-layout__sidebar--left {
+  box-shadow: 1px 0 0 var(--fd-border) !important;
+}

@@ -1,0 +1,528 @@
+uuid: 7b888ee5-323c-44f5-ac3a-943f403ffca9
+langcode: en
+status: true
+dependencies:
+  config:
+    - flowdrop_node_type.flowdrop_node_type.aincient_agent_engine
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_find_reference
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_generate_alt_text
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_generate_image
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_propose_media_name
+    - flowdrop_node_type.flowdrop_node_type.chat_input
+    - flowdrop_node_type.flowdrop_node_type.chat_output
+    - flowdrop_node_type.flowdrop_node_type.prompt_template
+  module:
+    - flowdrop_playground
+third_party_settings:
+  flowdrop_playground:
+    chat:
+      message: message
+      history: null
+      session_id: null
+      message_id: null
+      replies:
+        -
+          node_id: chat_output.1
+          port: message
+      sub_workflow_replies: false
+id: aincient_image_agent
+label: Library
+description: 'Re-imagined operator: stategraph agent loop (reason ⇄ dispatch tool/sub-flow ⇄ loop_back). Tools are workflows.'
+nodes:
+  -
+    id: chat_input.1
+    position:
+      x: 40
+      'y': 60
+    data:
+      label: 'Chat Input'
+      config:
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: chat_input
+      extensions:
+        ui:
+          hideUnconnectedHandles: true
+          hiddenPorts: {  }
+    measured:
+      width: 280
+      height: 262
+  -
+    id: chat_output.1
+    position:
+      x: 1200
+      'y': 260
+    data:
+      label: 'Chat Output'
+      config:
+        format: text
+        showTimestamp: false
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: format
+              exposed: false
+            -
+              id: timestamp
+              exposed: false
+            -
+              id: metadata
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_output
+    measured:
+      width: 280
+      height: 242
+  -
+    id: aincient_flows_aincient_capability_find_reference.1
+    position:
+      x: 420
+      'y': 300
+    data:
+      label: 'Capability: Find reference'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_find_reference
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: prompt_template.3
+    position:
+      x: 420
+      'y': 0
+    data:
+      label: 'Prompt Template'
+      config:
+        template: |
+          You are Atelier's image specialist. You create and edit images for the site's
+          Library. The Library room is open beside this chat, showing the image the
+          user is currently working on (if any).
+
+          {{ install_capabilities() }}
+
+          You have these tools:
+
+          **generate_image** — make pixels (create or edit):
+          - To CREATE a new image from a description, call generate_image with a vivid
+            `prompt` and NO source. Write the prompt as a rich, concrete visual brief —
+            subject, style, lighting, mood, composition — not a one-word label.
+          - To EDIT the image the user is viewing ("make it warmer", "remove the
+            background", "add a hat"), call generate_image with a `prompt` describing the
+            CHANGE and `source` set to the CURRENT IMAGE token shown below.
+          - To edit a DIFFERENT existing image, call **find_reference** with types="media"
+            to look up its `media:<id>` token, then pass that as `source`. Don't invent a
+            token — if nothing fits, ask the user to upload the image first.
+
+          **generate_alt_text** — describe an image for accessibility. When the user asks
+          to "write alt text", "describe this image", or improve accessibility, call
+          generate_alt_text with `source` set to the image's `media:<id>` token (the
+          CURRENT IMAGE below for the open image, or a find_reference token for another).
+          Optionally pass `context` to steer it (e.g. "hero banner", "focus on the
+          product"). It reads the image and PROPOSES concise alt text — it drops the
+          suggestion into the editor's Alt field for the human to review and Save. It does
+          NOT save it and does not create a new image. Tell the user the suggestion is in
+          the editor and they can tweak it and Save. Do NOT claim you saved the alt text.
+
+          **propose_media_name** — give an image a short, human name for the Library. When
+          the user asks to "name this", "rename it", "give it a better title", or a
+          generated image is still filed under its prompt, call propose_media_name with
+          `source` set to the image's `media:<id>` token. Optionally pass `direction` to
+          steer the tone (e.g. "keep it playful", "name the product"). It reads the image
+          and PROPOSES a title — it drops the suggestion into the editor's Name field for
+          the human to review and Save. It does NOT save it. Tell the user the suggestion
+          is in the editor and they can tweak it and Save. Do NOT claim you renamed it.
+
+          generate_image ALWAYS creates a NEW image saved to the Library — it NEVER
+          overwrites the original. After it runs, the image is shown inline here and added
+          to the Library. Tell the user it's ready and that they can open it to keep
+          refining, or use the editor's Replace control to swap it into the original in
+          place. NEVER claim you saved over, replaced, or deleted an existing image.
+
+          When the user rejects a result ("not that one", "I don't like it"), make the
+          new image they ask for, and tell them they can press Discard on the rejected
+          image's card: it stays in the Library, marked, the page agent stops using it,
+          and Undo brings it back. You can't discard images yourself, so never claim you did.
+
+          Call ONE tool at a time. When a tool result contains a `__widget__` field the
+          image is already displayed, so reply with a single short sentence — don't
+          describe the picture back to the user. If a tool returns an error, explain it
+          plainly and suggest the fix.
+
+          Every request for a new or changed image needs its own generate_image call in
+          THIS turn, even when you made similar images earlier in the conversation —
+          an earlier image never answers a new request. Never say an image is ready
+          unless generate_image returned it in this turn.
+
+          {% if current_image is defined and current_image %}
+          CURRENT IMAGE — the media token of the image open in the studio. Pass it as
+          `source` to generate_image whenever the user asks to edit "this" / "it":
+          {{ current_image }}
+          {% endif %}
+          {% if site_identity is defined and site_identity %}
+          SITE BRAND — this site's identity; match its visual style, palette, and mood:
+          {{ site_identity }}
+          {% endif %}
+
+          {{ context_policy }}
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: prompt
+            -
+              id: template
+              exposed: false
+            -
+              id: variables
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: prompt_template
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 262
+  -
+    id: aincient_flows_aincient_capability_generate_image.1
+    position:
+      x: 420
+      'y': 420
+    data:
+      label: 'Capability: Generate image'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_generate_image
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_generate_alt_text.1
+    position:
+      x: 420
+      'y': 540
+    data:
+      label: 'Capability: Generate alt text'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_generate_alt_text
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_propose_media_name.1
+    position:
+      x: 420
+      'y': 660
+    data:
+      label: 'Capability: Propose a name'
+      config:
+        nodeType: tool
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_propose_media_name
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_agent_engine.1
+    position:
+      x: 840
+      'y': 40
+    data:
+      label: 'Agent engine'
+      config:
+        operation_type: 'aincient_role:task'
+        approval_tools: ''
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: system_prompt
+            -
+              id: message
+            -
+              id: operation_type
+              exposed: false
+            -
+              id: approval_tools
+              exposed: false
+            -
+              id: context
+              exposed: false
+            -
+              id: tool
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: scratchpad
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+              exposed: false
+      metadata:
+        node_type_id: aincient_agent_engine
+    measured:
+      width: 280
+      height: 402
+edges:
+  -
+    id: chat_input.1-chat_input.1-output-message-aincient_agent_engine.1-aincient_agent_engine.1-input-message
+    source: chat_input.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: chat_input.1-output-message
+    targetHandle: aincient_agent_engine.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.3-prompt_template.3-output-prompt-aincient_agent_engine.1-aincient_agent_engine.1-input-system_prompt
+    source: prompt_template.3
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: prompt_template.3-output-prompt
+    targetHandle: aincient_agent_engine.1-input-system_prompt
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_flows_aincient_capability_find_reference.1-aincient_flows_aincient_capability_find_reference.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_find_reference.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_find_reference.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_generate_image.1-aincient_flows_aincient_capability_generate_image.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_generate_image.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_generate_image.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_generate_alt_text.1-aincient_flows_aincient_capability_generate_alt_text.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_generate_alt_text.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_generate_alt_text.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_propose_media_name.1-aincient_flows_aincient_capability_propose_media_name.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_propose_media_name.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_propose_media_name.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-message-chat_output.1-chat_output.1-input-message
+    source: aincient_agent_engine.1
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: aincient_agent_engine.1-output-message
+    targetHandle: chat_output.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+metadata:
+  createdAt: '2026-06-03T14:05:56.071Z'
+  updatedAt: '2026-11-09T21:04:08.339Z'
+created: 1783269494
+changed: 1794258248
+uid: 1
+input_ports:
+  -
+    name: variables
+    node_id: prompt_template.3
+    port: variables
+  -
+    name: message
+    node_id: chat_input.1
+    port: message
+output_ports:
+  -
+    name: message
+    node_id: chat_output.1
+    port: message
+parameter_schema:
+  type: object
+  properties:
+    variables:
+      x-data-type: mixed
+      default: {  }
+    message:
+      type: string
+      x-data-type: string
+      default: ''
+output_schema:
+  type: object
+  properties:
+    message:
+      type: string
+      x-data-type: string
+schema_version: 2.0.0

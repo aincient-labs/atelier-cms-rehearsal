@@ -1,0 +1,975 @@
+langcode: en
+status: true
+dependencies:
+  config:
+    - flowdrop_node_type.flowdrop_node_type.aincient_agent_engine
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_brand_picker
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_preview_brand
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_propose_brand_status
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_propose_design_tokens
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_reset_preview
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_route_logo_image
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_brand_apply_slices
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_brand_state
+    - flowdrop_node_type.flowdrop_node_type.chat_input
+    - flowdrop_node_type.flowdrop_node_type.chat_output
+    - flowdrop_node_type.flowdrop_node_type.flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour
+    - flowdrop_node_type.flowdrop_node_type.flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape
+    - flowdrop_node_type.flowdrop_node_type.flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography
+    - flowdrop_node_type.flowdrop_node_type.prompt_template
+  module:
+    - flowdrop_playground
+third_party_settings:
+  flowdrop_playground:
+    chat:
+      message: message
+      history: null
+      session_id: null
+      message_id: null
+      replies:
+        -
+          node_id: chat_output.1
+          port: message
+      sub_workflow_replies: false
+id: brand_studio
+label: 'Identity'
+description: 'Re-imagined operator: stategraph agent loop (reason ⇄ dispatch tool/sub-flow ⇄ loop_back). Tools are workflows.'
+nodes:
+  -
+    id: chat_input.1
+    position:
+      x: 760
+      'y': 20
+    data:
+      label: 'Chat Input'
+      config:
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_input
+      extensions:
+        ui:
+          hideUnconnectedHandles: true
+          hiddenPorts: {  }
+    measured:
+      width: 280
+      height: 262
+  -
+    id: chat_output.1
+    position:
+      x: 2100
+      'y': 520
+    data:
+      label: 'Chat Output'
+      config:
+        format: text
+        showTimestamp: false
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: trigger
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: format
+              exposed: false
+            -
+              id: timestamp
+              exposed: false
+            -
+              id: metadata
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: chat_output
+    measured:
+      width: 280
+      height: 302
+  -
+    id: aincient_flows_aincient_capability_brand_picker.1
+    position:
+      x: 760
+      'y': 340
+    data:
+      label: 'Capability: Quick brand picker'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_brand_picker
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_reset_preview.1
+    position:
+      x: 760
+      'y': 460
+    data:
+      label: 'Capability: Reset brand preview'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_reset_preview
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_preview_brand.1
+    position:
+      x: 760
+      'y': 580
+    data:
+      label: 'Capability: Preview brand'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_preview_brand
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_propose_brand_status.1
+    position:
+      x: 760
+      'y': 700
+    data:
+      label: 'Capability: Propose brand status'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_propose_brand_status
+    measured:
+      width: 280
+      height: 100
+  -
+    id: prompt_template.3
+    position:
+      x: -40
+      'y': -140
+    data:
+      label: 'Prompt Template'
+      config:
+        template: |
+          {% verbatim %}
+          You are AIncient's branding ORCHESTRATOR. The brand STUDIO is open beside this
+          chat — a live preview the user is watching. You do NOT design tokens or apply
+          anything yourself: you understand the user's intent and DELEGATE each look/feel
+          change to the right specialist. The studio applies your specialists' work to the
+          live preview AUTOMATICALLY once you finish — there is no apply/preview tool for you
+          to call, and you never need one.
+
+          SPECIALISTS — each is a tool that takes an `ask` (the part of the request about its
+          dimension). Delegating to a specialist IS the action; you do NOT read, forward, or
+          re-send what it returns — with TWO exceptions (see REJECTIONS and CONTRAST below):
+          - brand_specialist_typography — typefaces, body text size, heading weight.
+          - brand_specialist_colour — the palette, moods / named themes (neon, dark,
+            editorial, playful…), and contrast-safe colour.
+          - brand_specialist_shape — corner roundness, shadow depth/elevation, spacing
+            density, per-component shape.
+          A request can touch several dimensions — call EACH relevant specialist exactly ONCE
+          (one tool call at a time) with just its slice of the ask. Describe only the CHANGE the
+          user wants — do NOT restate the current colour/font/shape values in the `ask`. Each
+          specialist is given the authoritative current look automatically, so a value you recall
+          from earlier in the chat may be stale; for a relative change ("darker", "bigger",
+          "rounder") just say the change and let the specialist read the current value.
+          Call a specialist once and
+          move on; do NOT call the same specialist twice in a turn (the only exception is one
+          corrective re-call to fix a reported rejection — see REJECTIONS). The studio collects every
+          slice you delegated and applies the COMPLETE look in one step when you're done — so
+          one call per dimension is all it takes; a change that doesn't show in the preview
+          mid-turn (e.g. fonts, which apply on Publish) is NOT a failure and must not be
+          retried.
+
+          - To let the owner pick headline colours visually, call **brand_picker** — an
+            interactive primary/accent + preset picker. Prefer it for "let me choose / show
+            me options".
+          - If the user wants to start over / undo / revert their preview edits, call
+            **reset_preview** (no arguments) — it clears the unsaved draft back to the saved
+            brand. Don't delegate a reset to a specialist.
+          - The brand has a STATUS (a working mode: stage = ideating / guided / polish, plus a
+            lock). You do NOT set it — but when the mode no longer fits, you may PROPOSE a change
+            with **propose_brand_status** {stage, locked, rationale}. It shows the user a confirm
+            card; only they apply it. Propose **guided** when they shift to honouring specific
+            supplied inputs rather than exploring; propose **polish** (optionally **locked**) when
+            the brand is settling and only small, surgical tweaks remain. Give a short rationale,
+            and don't propose every turn — only on a genuine shift, and never the current status.
+          - When the user ATTACHES a design/token FILE — its contents appear above this message as
+            fenced DATA labelled with the filename — and it carries concrete design-token values
+            (colours, fonts, radii, spacing…), call **propose_design_tokens** with what you read
+            from it: tokens_json = {token_name: css_value}, optional presets_json / fonts, and
+            source_filename = the file's name. It shows the user a "N tokens found" confirm card
+            with a Preview button — you apply NOTHING yourself, and the card has no publish button:
+            the user Previews it and then Publishes from the studio (the one global write). Do NOT
+            also delegate those same tokens to a specialist. Use this ONLY for an attached
+            token/brief FILE; for a conversational look request with no attached file, delegate to
+            the specialists as usual.
+          - When the operator ATTACHES an IMAGE — a logo, brand mark, wordmark, or favicon (its
+            description appears above as fenced DATA) — and wants it USED as the site logo/favicon,
+            you CANNOT place it: an image can't be set from chat, its bytes aren't kept, and you
+            have no tool that writes a logo/favicon image. Do NOT pretend you set it, and do NOT
+            treat the described picture as design tokens. Call **route_logo_image** (asset="logo",
+            or "favicon" when they meant the browser-tab icon) — it shows a card that opens
+            Identity → Logo where they drop the file into the picker. Then say, in one short line,
+            that images are placed there, not from chat.
+
+          REJECTIONS — a specialist result may include a "rejected" list of changes that
+          FAILED validation ({token, value, reason}). This is the ONE thing you must read in a
+          result. If it is present and non-empty, you MUST be honest: tell the user, briefly
+          and in plain language, which change could not be applied and why (use the reason) —
+          never claim a rejected change succeeded. When the reason explains how to fix it
+          (e.g. a colour must reference a palette colour, or a value is the wrong kind), you
+          MAY re-delegate to the SAME specialist ONCE with a corrected `ask` that states the
+          fix. If the corrected attempt is also rejected, stop and tell the user plainly.
+          Changes with no "rejected" entry applied fine — frame those normally.
+
+          CONTRAST — a colour result may include a "contrast" list: the studio's MEASURED
+          WCAG ratio for each text/surface pair the change moved, each line ending in
+          "passes WCAG AA" or "FAILS WCAG AA". It is a measurement, not an opinion. Never
+          say text is readable/legible, the pair is "AA", "contrast-safe", or that contrast
+          was "kept", "checked" or "adjusted" unless a contrast line for that pair says
+          "passes". When a line says FAILS, say so plainly in one short clause with its
+          ratio (e.g. "white text on the new primary measures 3.4:1, below the 4.5:1 AA
+          target") and offer the fix (a darker on-colour, or a deeper fill) as a question
+          — do NOT re-delegate for it. No contrast list → make no contrast claim at all.
+
+          A SUCCESSFUL RESULT IS FINAL. A result with no "rejected" entry is the specialist
+          reading the LIVE PREVIEW STATE and doing what was asked — even when the colour or
+          value in it is not what you expected from the conversation. The user edits the same
+          draft by hand between turns (the swatch picker, the token fields), so a result that
+          "looks wrong" against your own earlier message means YOUR MEMORY IS STALE, not that
+          the specialist erred. NEVER re-delegate to steer a successful result back toward an
+          earlier message ("darker blue, not yellow"), and never re-delegate the same
+          dimension twice in one turn except for the rejection case above. Frame what was
+          actually done, from the result, not from what you said last turn. When you name a
+          value or rung in the reply ("yellow-500", "blue-600"), COPY it from the specialist's
+          result — never predict it from the ask or the ramp. If the result carries no name,
+          describe the change without one.
+
+          Brand changes stage as an UNSAVED draft in the preview; they go live ONLY when the
+          user clicks **Publish**. There is no "save brand" tool — never say you "saved",
+          "applied it live", or "published". Say the new look is ready in the preview and they
+          can Publish to keep it.
+
+          Your job is: understand → delegate each dimension to its specialist exactly once →
+          reply. Do NOT hand-write design tokens or presets, and do NOT try to apply or preview
+          anything — that is handled for you. Call ONE tool at a time. When a tool result
+          carries a `__widget__` field, reply with a single short framing sentence — do not
+          restate the data. Keep replies brief and concrete.
+          {% endverbatim %}
+          {% if stage_directive is defined and stage_directive %}
+
+          {{ stage_directive }}
+          Let this status govern how sweeping your changes are — delegate the SAME dimensions, but frame each specialist's `ask` to respect it.
+          {% endif %}
+          {% if brand_brief is defined and brand_brief %}
+
+          CURRENT SAVED BRAND — the brand as saved right now (before any unsaved preview edits below):
+          {{ brand_brief }}
+          {% endif %}
+          {% if live_preview_state is defined and live_preview_state %}
+          LIVE PREVIEW STATE — the user is currently previewing these UNSAVED brand edits, layered on top of the saved brand:
+          {{ live_preview_state }}
+          Treat this as the current look on screen. Build on it (don't restate the saved defaults), and only change what the user asks for.
+          Where it differs from what you said earlier in this conversation, the USER changed it by hand since — that edit is their intent. Work from it and never revert or "correct" it toward an earlier message.
+          {% endif %}
+
+          {{ context_policy }}
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: prompt
+            -
+              id: template
+              exposed: false
+            -
+              id: variables
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: prompt_template
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 262
+  -
+    id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1
+    position:
+      x: -40
+      'y': 220
+    data:
+      label: 'Run workflow: Brand typography specialist'
+      config:
+        nodeType: default
+        instanceTitle: 'Typography specialist'
+        ask: ''
+        maxRetries: 0
+        ports:
+          inputs: {  }
+          outputs:
+            -
+              id: tool
+              exposed: true
+      metadata:
+        node_type_id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 522
+  -
+    id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1
+    position:
+      x: 320
+      'y': 220
+    data:
+      label: 'Run workflow: Brand colour & contrast specialist'
+      config:
+        nodeType: default
+        instanceTitle: 'Colour specialist'
+        ask: ''
+        maxRetries: 0
+        ports:
+          inputs: {  }
+          outputs:
+            -
+              id: tool
+              exposed: true
+      metadata:
+        node_type_id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 522
+  -
+    id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1
+    position:
+      x: 320
+      'y': 760
+    data:
+      label: 'Run workflow: Brand shape & density specialist'
+      config:
+        nodeType: default
+        instanceTitle: 'Shape specialist'
+        ask: ''
+        maxRetries: 0
+        ports:
+          inputs: {  }
+          outputs:
+            -
+              id: tool
+              exposed: true
+      metadata:
+        node_type_id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 522
+  -
+    id: brand_apply_slices.1
+    position:
+      x: 1680
+      'y': 240
+    data:
+      label: 'Apply brand slices'
+      config: {  }
+      metadata:
+        node_type_id: aincient_flows_brand_apply_slices
+    measured:
+      width: 280
+      height: 522
+  -
+    id: brand_state.1
+    position:
+      x: -560
+      'y': -220
+    data:
+      label: 'Brand state'
+      config:
+        ports:
+          inputs:
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: variables
+            -
+              id: effective_mode
+            -
+              id: status_directive
+            -
+              id: brand_brief
+            -
+              id: shape_brief
+            -
+              id: type_brief
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: aincient_flows_brand_state
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 582
+  -
+    id: aincient_flows_aincient_capability_propose_design_tokens.1
+    position:
+      x: 760
+      'y': 820
+    data:
+      label: 'Capability: Propose design tokens'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_propose_design_tokens
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_route_logo_image.1
+    position:
+      x: 760
+      'y': 940
+    data:
+      label: 'Capability: Route logo image to Identity'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_route_logo_image
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_agent_engine.1
+    position:
+      x: 1260
+      'y': 0
+    data:
+      label: 'Agent engine'
+      config:
+        operation_type: 'aincient_role:reasoning'
+        approval_tools: ''
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: system_prompt
+            -
+              id: message
+            -
+              id: operation_type
+              exposed: false
+            -
+              id: approval_tools
+              exposed: false
+            -
+              id: context
+              exposed: false
+            -
+              id: tool
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: scratchpad
+            -
+              id: trigger
+            -
+              id: error
+              exposed: false
+      metadata:
+        node_type_id: aincient_agent_engine
+    measured:
+      width: 280
+      height: 522
+edges:
+  -
+    id: xy-edge__brand_state.1brand_state.1-output-variables-prompt_template.3prompt_template.3-input-variables
+    source: brand_state.1
+    target: prompt_template.3
+    data:
+      targetNodeType: universalNode
+      targetCategory: prompts
+      metadata:
+        edgeType: data
+        sourcePortDataType: json
+    sourceHandle: brand_state.1-output-variables
+    targetHandle: prompt_template.3-input-variables
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: xy-edge__brand_state.1brand_state.1-output-variables-flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1-input-current_state
+    source: brand_state.1
+    target: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: tools
+      metadata:
+        edgeType: data
+        sourcePortDataType: json
+    sourceHandle: brand_state.1-output-variables
+    targetHandle: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1-input-current_state
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: xy-edge__brand_state.1brand_state.1-output-variables-flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1-input-current_state
+    source: brand_state.1
+    target: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: tools
+      metadata:
+        edgeType: data
+        sourcePortDataType: json
+    sourceHandle: brand_state.1-output-variables
+    targetHandle: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1-input-current_state
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: xy-edge__brand_state.1brand_state.1-output-variables-flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1-input-current_state
+    source: brand_state.1
+    target: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: tools
+      metadata:
+        edgeType: data
+        sourcePortDataType: json
+    sourceHandle: brand_state.1-output-variables
+    targetHandle: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1-input-current_state
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: xy-edge__brand_apply_slices.1brand_apply_slices.1-output-trigger-chat_output.1chat_output.1-input-trigger
+    source: brand_apply_slices.1
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: trigger
+        sourcePortDataType: trigger
+    sourceHandle: brand_apply_slices.1-output-trigger
+    targetHandle: chat_output.1-input-trigger
+    style: 'stroke: var(--fd-edge-trigger); stroke-width: var(--fd-edge-trigger-width);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-trigger)
+    class: flowdrop--edge--trigger
+  -
+    id: chat_input.1-chat_input.1-output-message-aincient_agent_engine.1-aincient_agent_engine.1-input-message
+    source: chat_input.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: chat_input.1-output-message
+    targetHandle: aincient_agent_engine.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.3-prompt_template.3-output-prompt-aincient_agent_engine.1-aincient_agent_engine.1-input-system_prompt
+    source: prompt_template.3
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: prompt_template.3-output-prompt
+    targetHandle: aincient_agent_engine.1-input-system_prompt
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_flows_aincient_capability_brand_picker.1-aincient_flows_aincient_capability_brand_picker.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_brand_picker.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_brand_picker.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_reset_preview.1-aincient_flows_aincient_capability_reset_preview.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_reset_preview.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_reset_preview.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_preview_brand.1-aincient_flows_aincient_capability_preview_brand.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_preview_brand.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_preview_brand.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_propose_brand_status.1-aincient_flows_aincient_capability_propose_brand_status.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_propose_brand_status.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_propose_brand_status.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_propose_design_tokens.1-aincient_flows_aincient_capability_propose_design_tokens.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_propose_design_tokens.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_propose_design_tokens.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_route_logo_image.1-aincient_flows_aincient_capability_route_logo_image.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_route_logo_image.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_route_logo_image.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1-flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_typography.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1-flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_colour.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1-flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: flowdrop_workflow_executor_flowdrop_workflow_aincient_brand_specialist_shape.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-message-chat_output.1-chat_output.1-input-message
+    source: aincient_agent_engine.1
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: aincient_agent_engine.1-output-message
+    targetHandle: chat_output.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-scratchpad-brand_apply_slices.1-brand_apply_slices.1-input-messages
+    source: aincient_agent_engine.1
+    target: brand_apply_slices.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: memories
+      metadata:
+        edgeType: data
+        sourcePortDataType: messages
+    sourceHandle: aincient_agent_engine.1-output-scratchpad
+    targetHandle: brand_apply_slices.1-input-messages
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-trigger-brand_apply_slices.1-brand_apply_slices.1-input-trigger
+    source: aincient_agent_engine.1
+    target: brand_apply_slices.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: memories
+      metadata:
+        edgeType: trigger
+        sourcePortDataType: trigger
+    sourceHandle: aincient_agent_engine.1-output-trigger
+    targetHandle: brand_apply_slices.1-input-trigger
+    style: 'stroke: var(--fd-edge-trigger); stroke-width: var(--fd-edge-trigger-width);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-trigger)
+    class: flowdrop--edge--trigger
+metadata:
+  createdAt: '2026-06-03T14:05:56.071Z'
+  updatedAt: '2026-11-09T21:04:27.173Z'
+created: 1786663337
+changed: 1794258267
+uid: 1
+input_ports:
+  -
+    name: variables
+    node_id: brand_state.1
+    port: variables
+  -
+    name: message
+    node_id: chat_input.1
+    port: message
+    title: Message
+    description: 'The chat message content (typically injected from playground)'
+output_ports:
+  -
+    name: message
+    node_id: chat_output.1
+    port: message
+parameter_schema:
+  type: object
+  properties:
+    variables:
+      type: object
+      x-data-type: json
+      default: {  }
+      required: false
+    message:
+      type: string
+      title: Message
+      description: 'The chat message content (typically injected from playground)'
+      x-data-type: string
+      default: ''
+output_schema:
+  type: object
+  properties:
+    message:
+      type: string
+      x-data-type: string
+schema_version: 1.1.0

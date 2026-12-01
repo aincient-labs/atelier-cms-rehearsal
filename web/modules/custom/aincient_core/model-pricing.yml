@@ -1,0 +1,288 @@
+# Atelier — SUGGESTED model rates.
+#
+# This file is a SUGGESTION, not the rate sheet. What a call is billed at lives
+# in the `aincient_core.pricing` config object, which belongs to the operator and
+# ships EMPTY. This file is what the pricing form offers them when they have not
+# said otherwise, and what the unpriced warning points at.
+#
+# WHY THE OPERATOR OWNS THE NUMBER (DECISIONS 0304). A model id is not reliably a
+# model. Reached through a LiteLLM-style proxy the id is an alias out of the
+# operator's own `config.yaml`: it may carry no vendor, a vendor by convention,
+# or a namespace that is simply wrong — nothing stops an alias named
+# `openai/gpt-4.1` routing to Haiku. We cannot know what such a call costs, and a
+# guess would mis-price silently in an unknown direction. So we suggest, they
+# decide, and a model nobody has priced stays unpriced and says so.
+#
+# WHAT THIS MUST NOT BECOME. The contrib table Atelier replaced had
+# manual-beats-synced precedence BY DESIGN and forever, silently — which is how
+# `claude-haiku-4-5-20251001` sat pinned at Haiku 3.5's rate, 4x low. Overrides
+# are allowed now, but never silently: one carries who set it and when, ages by
+# the same rules as ours, and the form SHOWS the disagreement when this file
+# later suggests something else. Silence was the trap, not the override.
+#
+# Rates are USD per MILLION tokens — the unit vendors publish in, so a line can
+# be diffed against a price sheet by eye.
+models:
+  -
+    provider: anthropic
+    model: claude-sonnet-5
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    cache_read_per_mtok: 0.2
+    cache_write_per_mtok: 2.5
+    source: 'https://platform.claude.com/docs/en/pricing'
+    checked: '2026-10-05'
+    note: 'The $2/$10 introductory price became the standard price; the announced 2026-09-01 increase to $3/$15 was cancelled, so a sheet quoting $3/$15 over-reports.'
+  -
+    provider: anthropic
+    model: claude-haiku-4-5-20251001
+    input_per_mtok: 1.0
+    output_per_mtok: 5.0
+    cache_read_per_mtok: 0.1
+    cache_write_per_mtok: 1.25
+    source: 'https://platform.claude.com/docs/en/pricing'
+    checked: '2026-10-05'
+    note: 'The rate table Atelier shipped before this one carried $0.25/$1.25 for this model — those are Haiku 3.5 rates, 4x too low. Pinned here so the correct figure cannot be lost again.'
+  -
+    provider: anthropic
+    model: claude-opus-5
+    input_per_mtok: 5.0
+    output_per_mtok: 25.0
+    cache_read_per_mtok: 0.5
+    cache_write_per_mtok: 6.25
+    source: 'https://platform.claude.com/docs/en/pricing'
+    checked: '2026-10-05'
+  -
+    provider: anthropic
+    model: claude-sonnet-5-5
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    cache_read_per_mtok: 0.1
+    cache_write_per_mtok: 2.5
+    source: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    checked: '2026-11-28'
+    note: 'Cache read is 0.05x input ($0.10), not the usual 0.1x — half of what Sonnet 5 charges. Cache write is the 5-minute rate.'
+  -
+    provider: anthropic
+    model: claude-haiku-5-5
+    input_per_mtok: 0.1
+    output_per_mtok: 0.5
+    cache_read_per_mtok: 0.01
+    cache_write_per_mtok: 0.125
+    source: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    checked: '2026-11-28'
+    note: 'Prices for prompts up to 100K tokens. A prompt over 100K pays 5x on every class ($0.50/$2.50, cache $0.05/$0.625) and a flat rate cannot express that, so long-prompt calls are under-reported.'
+  -
+    provider: anthropic
+    model: claude-opus-5-5
+    input_per_mtok: 4.0
+    output_per_mtok: 20.0
+    cache_read_per_mtok: 0.2
+    cache_write_per_mtok: 5.0
+    source: 'https://platform.claude.com/docs/en/about-claude/pricing'
+    checked: '2026-11-28'
+    note: 'Cheaper than Opus 5 ($5/$25). Cache read is 0.05x input ($0.20), not 0.1x. Cache write is the 5-minute rate.'
+  -
+    provider: openai
+    model: gpt-5.6-sol
+    input_per_mtok: 5.0
+    output_per_mtok: 30.0
+    cache_read_per_mtok: 0.5
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'No cache_write rate: OpenAI does not charge a premium to create a cache entry and reports no cache-write token class, so an absent rate here can never be read as an unpriced call.'
+  -
+    provider: openai
+    model: gpt-5.6-terra
+    input_per_mtok: 2.0
+    output_per_mtok: 12.0
+    cache_read_per_mtok: 0.2
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'Post-2026-07-30 figure — OpenAI cut this model 20% on that date. An older sheet quoting the pre-cut price OVER-reports, which is the safe direction but still wrong.'
+  -
+    provider: openai
+    model: gpt-5.6-luna
+    input_per_mtok: 0.2
+    output_per_mtok: 1.2
+    cache_read_per_mtok: 0.02
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'Post-2026-07-30 figure — cut 80% on that date, so a pre-cut sheet quotes ~5x this. The cheapest OpenAI model the curated document recommends, and what `fast` normally lands on.'
+  -
+    provider: openai
+    model: gpt-5.4
+    input_per_mtok: 2.5
+    output_per_mtok: 15.0
+    cache_read_per_mtok: 0.25
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'Superseded by the 5.6 family but still served, and named by ModelRoles::tierHints() as a `gpt-5` family fallback — so a role can still land here.'
+  -
+    provider: openai
+    model: gpt-5.4-nano
+    input_per_mtok: 0.2
+    output_per_mtok: 1.25
+    cache_read_per_mtok: 0.02
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'The `fast` pick in several curated profiles. Priced almost identically to gpt-5.6-luna, which is the newer model at the same tier.'
+  -
+    provider: openai
+    model: gpt-4.1
+    input_per_mtok: 2.0
+    output_per_mtok: 8.0
+    cache_read_per_mtok: 0.5
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'Older generation, kept because it is the one still reachable through some proxies: the GPT-5 family rejects `max_tokens` (it wants `max_completion_tokens`) and every Atelier turn sends `max_tokens`, so a chat-completions proxy may only be able to serve this generation.'
+  -
+    provider: openai
+    model: gpt-4.1-mini
+    input_per_mtok: 0.4
+    output_per_mtok: 1.6
+    cache_read_per_mtok: 0.1
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'The cheap half of the 4.1 generation, and what a chat-completions proxy can offer as a `fast` tier when the GPT-5 family is unreachable there.'
+  -
+    provider: openai
+    model: gpt-4o
+    input_per_mtok: 2.5
+    output_per_mtok: 10.0
+    cache_read_per_mtok: 1.25
+    source: 'https://developers.openai.com/api/docs/pricing'
+    checked: '2026-08-03'
+    note: 'Same reason as gpt-4.1. Note the cache read is 1.25 — half of input, not the tenth the newer models charge, so caching saves far less here.'
+  -
+    provider: nanobanana
+    model: gemini-2.5-flash-image
+    input_per_mtok: 0.3
+    output_per_mtok: 30.0
+    source: 'https://ai.google.dev/gemini-api/docs/pricing'
+    checked: '2026-08-25'
+    note: 'Output is the image-token rate ($30/Mtok; ~1290 tokens = $0.039 per image up to 1024px). No free tier for this model.'
+  -
+    provider: gemini
+    model: gemini-2.5-flash-image
+    input_per_mtok: 0.3
+    output_per_mtok: 30.0
+    source: 'https://ai.google.dev/gemini-api/docs/pricing'
+    checked: '2026-08-25'
+    note: 'Same model as the nanobanana entry, listed under BOTH provider ids because matching is exact on provider: a site whose image role is bound through the shared-key gemini provider records rows as gemini:gemini-2.5-flash-image, and the nanobanana entry can never match those.'
+  -
+    provider: nanobanana
+    model: gemini-3-pro-image
+    input_per_mtok: 2.0
+    output_per_mtok: 120.0
+    source: 'https://ai.google.dev/gemini-api/docs/pricing'
+    checked: '2026-10-21'
+    note: 'Nano Banana Pro, the Best quality image pick. Output is the image-token rate ($0.134 per 1K/2K image, $0.24 per 4K); text and thinking output is $12/Mtok, so a text-heavy call is slightly over-reported.'
+  -
+    provider: gemini
+    model: gemini-3-pro-image
+    input_per_mtok: 2.0
+    output_per_mtok: 120.0
+    source: 'https://ai.google.dev/gemini-api/docs/pricing'
+    checked: '2026-10-21'
+    note: 'Same model as the nanobanana entry, under both provider ids for the same reason as gemini-2.5-flash-image.'
+  -
+    provider: nanobanana
+    model: gemini-nano-banana-2.1
+    input_per_mtok: 1.5
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Paid tier, standard. Output is the image-token rate ($0.0336 per 1K image, $0.0504 per 2K, $0.113 per 4K); text and thinking output is $7.50/Mtok, so a text-heavy call is over-reported. No cache rate published for this model.'
+  -
+    provider: gemini
+    model: gemini-nano-banana-2.1
+    input_per_mtok: 1.5
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Same model as the nanobanana entry, under both provider ids for the same reason as gemini-2.5-flash-image.'
+  -
+    provider: nanobanana
+    model: gemini-3.1-flash-lite-image
+    input_per_mtok: 0.25
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Paid tier, standard. Google''s named replacement for gemini-2.5-flash-image. Output is the image-token rate ($0.0336 per 1K image); text and thinking output is $1.50/Mtok, so a text-heavy call is over-reported. No cache rate published.'
+  -
+    provider: gemini
+    model: gemini-3.1-flash-lite-image
+    input_per_mtok: 0.25
+    output_per_mtok: 30.0
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-28'
+    note: 'Same model as the nanobanana entry, under both provider ids for the same reason as gemini-2.5-flash-image.'
+  -
+    provider: gemini
+    model: gemini-3.5-flash-lite
+    input_per_mtok: 0.3
+    output_per_mtok: 2.5
+    cache_read_per_mtok: 0.03
+    source: 'https://ai.google.dev/gemini-api/docs/pricing'
+    checked: '2026-10-21'
+    note: 'Paid tier, standard (non-batch). No cache_write rate: Google bills cache STORAGE per hour ($1.00/Mtok/hour), not a per-token write premium, so it has no place in a per-call figure.'
+  -
+    provider: gemini
+    model: gemini-3.6-flash
+    input_per_mtok: 0.75
+    output_per_mtok: 3.75
+    cache_read_per_mtok: 0.075
+    expires: '2026-12-31'
+    source: 'https://aistudio.google.com/docs/pricing'
+    checked: '2026-11-11'
+    note: 'Paid tier, standard. Introductory price: Google publishes $1.50 input / $7.50 output / $0.15 cache read from 2027-01-01, hence expires. Output includes thinking tokens. No cache_write rate, as for gemini-3.5-flash-lite (storage is billed per hour). Replaces gemini-3.5-flash in the profiles, which Google no longer lists.'
+  -
+    provider: mistral
+    model: mistral-medium-2604
+    input_per_mtok: 1.5
+    output_per_mtok: 7.5
+    source: 'https://docs.mistral.ai/models/mistral-medium-3-5-26-04'
+    checked: '2026-10-21'
+    note: 'Mistral Medium 3.5. No cache rate: Mistral publishes only "up to 90%" off cached input, not a figure, so cached tokens report as unpriced rather than guessed.'
+  -
+    provider: mistral
+    model: mistral-small-2603
+    input_per_mtok: 0.15
+    output_per_mtok: 0.6
+    source: 'https://docs.mistral.ai/models/mistral-small-4-0-26-03'
+    checked: '2026-10-21'
+    note: 'Mistral Small 4. No cache rate, as for mistral-medium-2604.'
+  -
+    provider: mistral
+    model: mistral-large-2512
+    input_per_mtok: 0.5
+    output_per_mtok: 1.5
+    source: 'https://docs.mistral.ai/models/mistral-large-3-25-12'
+    checked: '2026-10-21'
+    note: 'Mistral Large 3 — cheaper than Medium 3.5, which is newer. No cache rate, as for mistral-medium-2604.'
+  -
+    provider: mistral
+    model: ministral-8b-2512
+    input_per_mtok: 0.15
+    output_per_mtok: 0.15
+    source: 'https://docs.mistral.ai/models/ministral-3-8b-25-12'
+    checked: '2026-11-11'
+    note: 'Ministral 3 8B; the card lists one $0.15/Mtok figure without saying input or output, read as both. Its API id is ministral-8b-2512 (the URL slug ministral-3-8b-25-12 is not an id). No cache rate, as for mistral-medium-2604.'
+  -
+    provider: mistral
+    model: mistral-large-4-0
+    input_per_mtok: 0.7
+    output_per_mtok: 2.1
+    cache_read_per_mtok: 0.07
+    source: 'https://docs.mistral.ai/inference/pricing'
+    checked: '2026-11-28'
+    note: 'Mistral Large 4 (v26.10), Mistral''s named replacement for the deprecated Medium 3.5 and Large 3. Id from the model card (aliases mistral-large, mistral-large-latest) — verified from docs, not a live API listing. Unlike the older Mistral entries, the pricing page publishes a cached-input rate for this one; no cache-write premium.'
+  -
+    provider: ollama
+    model: '*'
+    input_per_mtok: 0.0
+    output_per_mtok: 0.0
+    free: true
+    source: 'Local inference — no per-token billing.'
+    checked: '2026-08-02'

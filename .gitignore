@@ -1,0 +1,95 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# DDEV per-service secrets (e.g. ANTHROPIC_API_KEY) — never commit
+.ddev/.env
+.ddev/.env.*
+
+# Drupal private files (outside web root)
+/private/
+
+# Dependencies
+node_modules/
+vendor/
+
+# Drupal — Composer-managed core/contrib (not committed; reproduced from composer.lock)
+web/core/
+web/modules/contrib/
+# The "engine" tier: upstream modules that version with the product rather than
+# on their own cadence (flowdrop). Retargeted out of contrib via composer.json's
+# installer-paths so the appliance image can cache it as its own layer.
+web/modules/engine/
+web/themes/contrib/
+web/profiles/contrib/
+web/libraries/
+web/sites/*/files/
+web/sites/*/private/
+# PHPUnit Functional-test artifacts (browser_output, per-run site fixtures)
+web/sites/simpletest/
+web/sites/*/settings.local.php
+web/sites/*/settings.ddev.php
+# Scaffolded docroot files (managed by drupal/core-composer-scaffold)
+web/index.php
+web/update.php
+web/autoload.php
+web/robots.txt
+web/.htaccess
+web/.ht.router.php
+web/web.config
+web/sites/*/default.services.yml
+web/sites/*/default.settings.php
+
+# Local composer path-repo checkouts (e.g. local flowdrop dev clone — see composer.json
+# "repositories"). Not committed; each dev points it at their own local checkout.
+/packages/
+
+# Tooling
+ralph/
+.claude/
+
+# AI-dev workspace — PRIVATE process repo, never part of the distribution.
+# .dev/ is its own git repo (plans, decisions, STATE, strategy docs).
+# CLAUDE.md is a symlink into it. See .dev/README.md.
+/.dev/
+/CLAUDE.md
+/.editorconfig
+/.gitattributes
+# Playwright MCP scratch (browser verification artifacts)
+.playwright-mcp/
+
+# Docs hosted on mintlify via dedicated repository
+# This allow us to expose the repository to various collaborators.
+/.docs/
+
+# Installer/manager (aincient CLI + Tauri GUI) — its own git repo, not part of
+# the Drupal distribution. See manager/README.md.
+/manager/
+# Static export output (drush aincient:export)
+/aincient-export/
+/aincient-export.zip
+
+# Test-harness artifacts
+/.phpunit.cache/
+/coverage/
+
+# In-progress workshop artifacts (YouTube series) — live on the dev site, never shipped.
+# Swept into commits twice (nanoid bump, flowdrop 2.4.1 chore); ignore the pattern, not the file.
+config/sync/flowdrop_workflow.flowdrop_workflow.yt_*.yml
+config/sync/flowdrop_node_type.flowdrop_node_type.message_from_text.yml
+
+# RTK's vitest JSON reporter output (chat-ui test runs)
+.vitest/
+__pycache__/

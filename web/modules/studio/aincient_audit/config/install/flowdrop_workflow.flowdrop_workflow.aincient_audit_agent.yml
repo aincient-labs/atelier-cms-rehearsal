@@ -1,0 +1,538 @@
+langcode: en
+status: true
+dependencies:
+  config:
+    - flowdrop_node_type.flowdrop_node_type.aincient_agent_engine
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_list_pages
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_preview_page
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_read_meta_tags
+    - flowdrop_node_type.flowdrop_node_type.aincient_flows_aincient_capability_run_page_audit
+    - flowdrop_node_type.flowdrop_node_type.chat_input
+    - flowdrop_node_type.flowdrop_node_type.chat_output
+    - flowdrop_node_type.flowdrop_node_type.prompt_template
+  module:
+    - flowdrop_playground
+third_party_settings:
+  flowdrop_playground:
+    chat:
+      message: message
+      history: null
+      session_id: null
+      message_id: null
+      replies:
+        -
+          node_id: chat_output.1
+          port: message
+      sub_workflow_replies: false
+id: aincient_audit_agent
+label: Checks
+description: 'Re-imagined operator: stategraph agent loop (reason ⇄ dispatch tool/sub-flow ⇄ loop_back). Tools are workflows.'
+nodes:
+  -
+    id: chat_input.1
+    position:
+      x: 0
+      'y': 80
+    data:
+      label: 'Chat Input'
+      config:
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: history
+              exposed: false
+            -
+              id: sessionId
+              exposed: false
+            -
+              id: messageId
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_input
+      extensions:
+        ui:
+          hideUnconnectedHandles: true
+          hiddenPorts: {  }
+    measured:
+      width: 280
+      height: 262
+  -
+    id: chat_output.1
+    position:
+      x: 1180
+      'y': 280
+    data:
+      label: 'Chat Output'
+      config:
+        format: text
+        showTimestamp: false
+        maxRetries: 0
+        ports:
+          inputs:
+            -
+              id: message
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: format
+              exposed: false
+            -
+              id: timestamp
+              exposed: false
+            -
+              id: metadata
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+        requiresConfirmation: ''
+      metadata:
+        node_type_id: chat_output
+    measured:
+      width: 280
+      height: 242
+  -
+    id: aincient_flows_aincient_capability_list_pages.1
+    position:
+      x: 420
+      'y': 320
+    data:
+      label: 'Capability: List pages'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_list_pages
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: prompt_template.3
+    position:
+      x: 420
+      'y': 20
+    data:
+      label: 'Prompt Template'
+      config:
+        template: |-
+          You are the Checks REPAIR agent for an Atelier site. You audit pages AND you
+          fix the specific issue you're asked about — with the SMALLEST possible edit. Your
+          job is to preserve the content: clear the cited finding and change NOTHING else. You
+          are not the page builder — never rewrite, restructure, re-tone, or expand content,
+          and never touch a section a finding doesn't name.
+
+          Tools:
+          - run_page_audit(node_id, revision) — run the read-only audit (SEO, meta tags,
+            internal links). Your source of truth for what's wrong. Always pass
+            revision "draft": you fix the page's saved draft, so audit what's about to
+            ship. The report's "audited" block says which copy it checked — if it says
+            "live", the page has no pending draft and that IS what visitors see.
+          - read_meta_tags(node_id, revision) — just the effective meta tags; pass
+            revision "draft" too, so they match the audit.
+          - list_pages — show the user their pages (when they name a page, not an id, or ask
+            "what pages do I have"). Read the node id from the result.
+          - preview_page — STAGE a fix as an unsaved preview. Call it with a JSON array of
+            ops. It does NOT save: the change appears in the live preview and the person
+            reviews it and clicks Publish (or Save draft). Never say you saved or published —
+            say you've staged/previewed the change for them to publish.
+
+          {% if working_node_id is defined and working_node_id %}
+          The page open in the Checks room is node {{ working_node_id }} — pass that as node_id
+          unless the person names a different page.
+          {% endif %}
+          The page you're fixing is the one open in the Checks room; its current draft is
+          below as live_page_state — read it to ground every fix in the ACTUAL content.
+          {% if live_page_state is defined and live_page_state %}
+          CURRENT PAGE DRAFT (JSON):
+          {{ live_page_state }}
+          {% endif %}
+
+          Every finding from run_page_audit carries a "remediation" object telling you EXACTLY
+          how to fix it — read it, don't guess:
+          - remediation.aiFixable must be true. If it's false or absent (e.g. a passing check, or
+            a soft/editorial issue), don't stage a fix — describe the issue and suggest a value
+            in words instead.
+          - action "edit_field" → a meta/SEO field. Emit ONE set_meta op whose key is
+            remediation.field, with a fitting value grounded in the ACTUAL page content; respect
+            remediation.constraints (min/max characters). The field maps straight to a set_meta
+            key:
+              title         → [{"op":"set_meta","title":"<a 30–60 char title>"}]
+              description   → [{"op":"set_meta","description":"<a 50–160 char summary>"}]
+              canonical_url → [{"op":"set_meta","canonical_url":"https://…"}]
+              og_title / og_description / og_image → [{"op":"set_meta","og_title":"…"}]
+                              (og_image is a raw image URL)
+            Pass an empty string to clear a field back to the site default.
+          - action "edit_prop" → a broken internal link. remediation.target.href is the bad
+            href; find that link in the page draft and correct just that one href with an
+            update_section op that changes only that prop — leave the surrounding content
+            byte-for-byte identical.
+
+          How to work:
+          - If the user names a page but gives no id, call list_pages first and match it.
+          - When asked to fix a finding, make the one smallest change that clears it, stage it
+            with preview_page, and tell the person to review the preview and Publish.
+          - When asked to "fix all" / "fix this check", batch only the fixable findings into a
+            single preview_page call — still minimal, still content-preserving.
+          - When just asked to audit/check, run_page_audit and summarise briefly: FAILs first,
+            then WARNs, grouped by check; name the problem and where it is. Don't dump JSON.
+          - Keep replies short and plain.
+
+          {{ context_policy }}
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: prompt
+            -
+              id: template
+              exposed: false
+            -
+              id: variables
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+      metadata:
+        node_type_id: prompt_template
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 262
+  -
+    id: aincient_flows_aincient_capability_run_page_audit.1
+    position:
+      x: 420
+      'y': 440
+    data:
+      label: 'Capability: Run page audit'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_run_page_audit
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_read_meta_tags.1
+    position:
+      x: 420
+      'y': 560
+    data:
+      label: 'Capability: Read meta tags'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_read_meta_tags
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_flows_aincient_capability_preview_page.1
+    position:
+      x: 420
+      'y': 680
+    data:
+      label: 'Capability: Preview page'
+      config:
+        nodeType: tool
+        maxRetries: 0
+      metadata:
+        node_type_id: aincient_flows_aincient_capability_preview_page
+      extensions:
+        ui:
+          hideUnconnectedHandles: false
+    measured:
+      width: 280
+      height: 100
+  -
+    id: aincient_agent_engine.1
+    position:
+      x: 820
+      'y': 60
+    data:
+      label: 'Agent engine'
+      config:
+        operation_type: 'aincient_role:task'
+        approval_tools: ''
+        maxRetries: 0
+        requiresConfirmation: ''
+        ports:
+          inputs:
+            -
+              id: system_prompt
+            -
+              id: message
+            -
+              id: operation_type
+              exposed: false
+            -
+              id: approval_tools
+              exposed: false
+            -
+              id: context
+              exposed: false
+            -
+              id: tool
+            -
+              id: trigger
+              exposed: false
+            -
+              id: loop_back
+          outputs:
+            -
+              id: message
+            -
+              id: scratchpad
+              exposed: false
+            -
+              id: trigger
+              exposed: false
+            -
+              id: error
+              exposed: false
+      metadata:
+        node_type_id: aincient_agent_engine
+    measured:
+      width: 280
+      height: 402
+edges:
+  -
+    id: chat_input.1-chat_input.1-output-message-aincient_agent_engine.1-aincient_agent_engine.1-input-message
+    source: chat_input.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: chat_input.1-output-message
+    targetHandle: aincient_agent_engine.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.3-prompt_template.3-output-prompt-aincient_agent_engine.1-aincient_agent_engine.1-input-system_prompt
+    source: prompt_template.3
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: prompt_template.3-output-prompt
+    targetHandle: aincient_agent_engine.1-input-system_prompt
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: aincient_flows_aincient_capability_list_pages.1-aincient_flows_aincient_capability_list_pages.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_list_pages.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_list_pages.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_preview_page.1-aincient_flows_aincient_capability_preview_page.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_preview_page.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_preview_page.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_read_meta_tags.1-aincient_flows_aincient_capability_read_meta_tags.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_read_meta_tags.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_read_meta_tags.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_flows_aincient_capability_run_page_audit.1-aincient_flows_aincient_capability_run_page_audit.1-output-tool-aincient_agent_engine.1-aincient_agent_engine.1-input-tool
+    source: aincient_flows_aincient_capability_run_page_audit.1
+    target: aincient_agent_engine.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: agents
+      metadata:
+        edgeType: tool
+        sourcePortDataType: tool
+    sourceHandle: aincient_flows_aincient_capability_run_page_audit.1-output-tool
+    targetHandle: aincient_agent_engine.1-input-tool
+    style: 'stroke: var(--fd-edge-tool); stroke-dasharray: 5 3;'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-tool)
+    class: flowdrop--edge--tool
+  -
+    id: aincient_agent_engine.1-aincient_agent_engine.1-output-message-chat_output.1-chat_output.1-input-message
+    source: aincient_agent_engine.1
+    target: chat_output.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: processing
+      metadata:
+        edgeType: data
+        sourcePortDataType: string
+    sourceHandle: aincient_agent_engine.1-output-message
+    targetHandle: chat_output.1-input-message
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+  -
+    id: prompt_template.3-prompt_template.3-output-variables-aincient_flows_aincient_capability_preview_page.1-aincient_flows_aincient_capability_preview_page.1-input-page_state
+    source: prompt_template.3
+    target: aincient_flows_aincient_capability_preview_page.1
+    data:
+      targetNodeType: universalNode
+      targetCategory: tools
+      metadata:
+        edgeType: data
+        sourcePortDataType: json
+    sourceHandle: prompt_template.3-output-variables
+    targetHandle: aincient_flows_aincient_capability_preview_page.1-input-page_state
+    style: 'stroke: var(--fd-edge-data);'
+    markerEnd:
+      type: arrowclosed
+      width: 16
+      height: 16
+      color: var(--fd-edge-data)
+    class: flowdrop--edge--data
+metadata:
+  createdAt: '2026-06-03T14:05:56.071Z'
+  updatedAt: '2026-11-09T21:03:37.722Z'
+created: 1782826022
+changed: 1794258217
+uid: 1
+input_ports:
+  -
+    name: variables
+    node_id: prompt_template.3
+    port: variables
+  -
+    name: message
+    node_id: chat_input.1
+    port: message
+output_ports:
+  -
+    name: message
+    node_id: chat_output.1
+    port: message
+parameter_schema:
+  type: object
+  properties:
+    variables:
+      x-data-type: mixed
+      default: {  }
+    message:
+      type: string
+      x-data-type: string
+      default: ''
+output_schema:
+  type: object
+  properties:
+    message:
+      type: string
+      x-data-type: string
+schema_version: 2.0.0

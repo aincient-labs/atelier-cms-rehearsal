@@ -1,0 +1,65 @@
+<?php
+
+/**
+ * @file
+ * AIncient Onboarding module hooks.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Implements hook_aincient_console_settings_alter().
+ *
+ * Makes first-run onboarding PROACTIVE. The console (aincient_chat) renders a
+ * dedicated full-screen wizard whenever `window.aincientChat.onboarding.needed`
+ * is TRUE, so a fresh, keyless install presents setup the moment the user lands
+ * — instead of the old behaviour where the connect-AI panel only appeared after
+ * the user happened to send a chat message.
+ *
+ * This runs through aincient_chat's settings-alter hook precisely so the chat
+ * module never has to depend on this one: if onboarding isn't installed, the
+ * `onboarding` block simply isn't present and the console behaves normally.
+ *
+ * The block carries everything the wizard needs to run without a second
+ * round-trip up front: the provider catalog (the picker), the AIncient model
+ * roles (the per-role pickers shown after a credential validates), the
+ * validate + save endpoints, and whether THIS user may actually configure the
+ * site (operators without the permission get a clear "ask your admin" message
+ * rather than a form that can't succeed). The model catalogue itself is fetched
+ * per-provider by the validate step, since it can't be known before a credential
+ * is proven (and Ollama's models depend on what's pulled locally).
+ *
+ * Re-running for testing: appending `?onboarding=1` to the console URL forces
+ * the wizard even on an already-configured site, so the whole flow can be
+ * exercised repeatedly without first resetting state. The save path is itself
+ * idempotent — it re-validates and overwrites — and still requires the
+ * site-config permission, so this is a safe, admin-only override rather than a
+ * way to bypass anything.
+ */
+function aincient_onboarding_aincient_console_settings_alter(array &$settings): void {
+  /** @var \Drupal\aincient_onboarding\ProviderConnector $connector */
+  $connector = \Drupal::service('aincient_onboarding.provider_connector');
+
+  $isAdmin = \Drupal::currentUser()->hasPermission('administer site configuration');
+  // `?onboarding=1` (admins only) re-shows the wizard on a configured site so it
+  // can be re-run safely (Law 14 — the door opens twice); otherwise it shows only
+  // when the site genuinely needs first-run setup.
+  $forced = (bool) \Drupal::request()->query->get('onboarding') && $isAdmin;
+
+  if (!$forced && !$connector->needsOnboarding()) {
+    // Configured site, no wizard shown. Admins still get a pointer so the user
+    // menu can offer "Set up AI providers" — the v1 settings surface — WITHOUT the
+    // `needed` key, so main.tsx keeps rendering the console (not the wizard).
+    if ($isAdmin) {
+      $settings['onboarding'] = ['canReenter' => TRUE];
+    }
+    return;
+  }
+
+  // The payload itself is built by a service, part by part, each part guarded:
+  // this hook runs DURING the console page render, so a single throw from a
+  // stored catalogue an older release wrote used to 500 the whole console
+  // (atelier-cms #28). {@see \Drupal\aincient_onboarding\WizardPayload}.
+  $settings['onboarding'] = \Drupal::service('aincient_onboarding.wizard_payload')
+    ->build($forced, $isAdmin);
+}

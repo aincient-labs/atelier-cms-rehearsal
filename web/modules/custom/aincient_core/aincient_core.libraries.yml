@@ -1,0 +1,52 @@
+# Brand layer over the FlowDrop editor / playground (the third backend
+# surface). Attached to `flowdrop_ui_components/flowdrop` via
+# hook_library_info_alter so it loads in the `theme` bucket, after the Svelte
+# bundle's `component` CSS. Depends on theme-layer (-> design-tokens) so it
+# sorts after both FlowDrop token files within the theme bucket.
+flowdrop_brand:
+  css:
+    theme:
+      # Self-hosted IBM Plex Sans — served from our origin, never Google,
+      # so the editor chrome leaks no operator IP (docs/brand.md §2.4 /
+      # DECISIONS 0058). Regenerate via scripts/fetch-brand-fonts.php.
+      fonts/brand-fonts.css: {}
+      # The console's design tokens in FlowDrop's own light-default /
+      # [data-theme="dark"] shape, generated from tokens/*.json by the chat-ui
+      # build (docs/console-tokens.md). Before the brand layer, which remaps them.
+      css/flowdrop-tokens.generated.css: {}
+      css/flowdrop-brand.css: {}
+  dependencies:
+    - flowdrop_ui_components/theme-layer
+
+# Makes the FlowDrop fullscreen surfaces follow the console's light/dark choice
+# (localStorage `aincient-theme`) instead of FlowDrop's own separate theme
+# setting. Rides `flowdrop_ui_components/flowdrop` via hook_library_info_alter,
+# same as flowdrop_brand. Order-independent (a short-lived MutationObserver
+# re-asserts the console theme through FlowDrop's async mount writes).
+flowdrop_theme_sync:
+  js:
+    js/flowdrop-theme-sync.js: {}
+  dependencies:
+    - core/drupal
+    - core/once
+
+# Atelier's rate sheet (PricingForm, /admin/config/aincient/pricing).
+# The Studio Backend theme styles admin pages generically; the one thing on
+# this page it cannot know about is the rate table — a wide, mostly-numeric
+# grid whose whole purpose is comparing figures by eye, which needs tabular
+# alignment and its own scroll box. Attached by the controller, so it loads
+# nowhere else.
+pricing:
+  css:
+    theme:
+      css/pricing.css: {}
+
+# Atelier's usage dashboard (UsageController, /admin/reports/aincient/usage).
+# Deliberately CSS-only and origin-only: contrib's dashboard library pulls
+# Chart.js from jsdelivr and htmx from unpkg, which an offline appliance cannot
+# fetch and a private one should not. The proportion bars here are two spans and
+# a width. Attached by the controller, so it loads nowhere else.
+usage:
+  css:
+    theme:
+      css/usage.css: {}
