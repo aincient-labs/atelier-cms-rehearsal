@@ -5,7 +5,8 @@
 # a maintainer approved the run. The build jobs' artifacts are in tools/lane/in/ (digest-<arch>/
 # and the gate's results), GHCR is logged in. Env: GITHUB_TOKEN, RELEASE_APP_ID, RELEASE_APP_KEY
 # (the release App, the only actor the rulesets let move main and v* tags), COSIGN_PRIVATE_KEY,
-# COSIGN_PASSWORD.
+# COSIGN_PASSWORD. lane-auto.yml (24 h fallback) also sets LANE_SHA + LANE_REF_NAME (the candidate it
+# publishes from a run on main) and LANE_AUTO_NOTE (a line for the card: who approved).
 #
 # Steps, in order; the first that fails stops the script (exit 1, "::error::publish stopped at
 # step …") and nothing after it runs. The card gets a comment saying where it stopped.
@@ -23,6 +24,10 @@
 #   verify      the checks of `release-appliance verify`, plus: shipped per-arch manifests = smoked
 #   cms-tag     tag the card's cms commit (vX.Y.Z; rehearsal: rehearsal/vX.Y.Z-<sha7>)
 #   security    cut security/X.Y in cms from that commit (atelier-cms only; kept if it exists)
+#   carryback   a patch from cms security/X.Y: open the PR carrying it back to cms main (atelier-cms
+#               only; an open one is reused) (m4-6)
+#   ledger      append "deployed_at, cms commit, title" to cms main's release/atelier-deploys.tsv
+#               (atelier-cms only; skipped when the cms commit already has a line) (0546)
 #   website     commit exactly the card's website files (D-05): main for atelier-cms, branch
 #               rehearsal/X.Y.Z for a rehearsal — never website main from a rehearsal
 #   report      fill the card's results section and comment on it
@@ -48,7 +53,7 @@ GIT_EMAIL="269940154+aincient-labs@users.noreply.github.com"
 
 STEP="start"; DONE=0
 REPO="" IMAGE="" VERSION="" TAG="" TARGET="" CARD="" CARD_NO="" CARD_BODY=""
-TOK_PUB="" TOK_CMS="" TOK_WEB="" MANIFEST_DIGEST="" RELEASE_URL="" CMS_TAG="" SEC_NOTE="" WEB_NOTE=""
+TOK_PUB="" TOK_CMS="" TOK_WEB="" MANIFEST_DIGEST="" RELEASE_URL="" CMS_TAG="" SEC_NOTE="" WEB_NOTE="" LEDGER_NOTE="" CARRY_NOTE=""
 D_amd64="" D_arm64="" WORK="" REPORT="" GATE=""
 
 ok()  { printf -- '- ✓ %s\n' "$*" >>"$REPORT"; printf '  ✓ %s\n' "$*" >&2; }
@@ -282,7 +287,8 @@ ensure_ref() {
   local out rc=0 have
   out="$(lane_curl GET "/repos/$2/git/ref/$3" "$1")" || rc=$?
   if [ "$rc" -eq 44 ]; then
-    lane_curl POST "/repos/$2/git/refs" "$1" "$(jq -cn --arg r "refs/$3" --arg s "$4" '{ref: $r, sha: $s}')" >/dev/null
+    # Explicit: callers run this under `||` / `if`, where set -e does not stop a failed POST.
+    lane_curl POST "/repos/$2/git/refs" "$1" "$(jq -cn --arg r "refs/$3" --arg s "$4" '{ref: $r, sha: $s}')" >/dev/null || return 1
     echo created; return 0
   fi
   [ "$rc" -eq 0 ] || return 1
@@ -299,12 +305,70 @@ step_cms_tag() {
   lane_say "cms tag $CMS_TAG → ${sha:0:7} ($r)"
 }
 
+# ledger_append <token> → appended | present. The deploy ledger on cms main gets one line per
+# release: deployed_at<TAB>cms commit<TAB>title. Through the contents API, pinned to the file's
+# blob sha, so a concurrent edit makes the PUT fail (409) instead of losing a line; one retry.
+ledger_append() {
+  local tok="$1" path=release/atelier-deploys.tsv cms_sha title now try cur blob text body
+  cms_sha="$(jq -r .cms_commit <<<"$CARD")"; title="$(jq -r .title <<<"$CARD")"
+  now="${LANE_NOW:-$(date -u +%Y-%m-%dT%H:%MZ)}"
+  for try in 1 2; do
+    cur="$(lane_curl GET "/repos/$CMS_REPO/contents/$path?ref=main" "$tok")" || return 1
+    blob="$(jq -r .sha <<<"$cur")"
+    text="$(jq -r .content <<<"$cur" | tr -d '\n' | openssl base64 -d -A)"
+    if printf '%s\n' "$text" | cut -f2 | grep -qx "$cms_sha"; then echo present; return 0; fi
+    body="$(jq -cn --arg m "Release ledger: $TAG" --arg s "$blob" \
+      --arg c "$(printf '%s\n%s\t%s\t%s\n' "${text%$'\n'}" "$now" "$cms_sha" "$title" | openssl base64 -A)" \
+      --arg n "$GIT_NAME" --arg e "$GIT_EMAIL" \
+      '{message: $m, sha: $s, content: $c, branch: "main", committer: {name: $n, email: $e}}')"
+    if lane_curl PUT "/repos/$CMS_REPO/contents/$path" "$tok" "$body" >/dev/null; then echo appended; return 0; fi
+    [ "$try" -eq 1 ] && sleep 2
+  done
+  return 1
+}
+
+step_ledger() {
+  local r
+  if [ "$TARGET" != atelier-cms ]; then LEDGER_NOTE="ledger not written (rehearsal)"; return 0; fi
+  r="$(ledger_append "$TOK_CMS")" || lane_die "could not append to $CMS_REPO release/atelier-deploys.tsv"
+  LEDGER_NOTE="ledger line $r"
+}
+
 step_security() {
   local b r
   b="$(security_branch "$VERSION")"
   if [ "$TARGET" != atelier-cms ]; then SEC_NOTE="$b not cut (rehearsal)"; return 0; fi
-  r="$(ensure_ref "$TOK_CMS" "$CMS_REPO" "heads/$b" "$(jq -r .cms_commit <<<"$CARD")")" || lane_die "could not cut $b"
+  # The release is public by now: a failure here is a note for a person, not a stop (the steps
+  # after it still run). GitHub refuses to create a branch whose workflows differ from main's
+  # unless the App holds Workflows: write on cms.
+  if ! r="$(ensure_ref "$TOK_CMS" "$CMS_REPO" "heads/$b" "$(jq -r .cms_commit <<<"$CARD")")"; then
+    SEC_NOTE="**$b NOT cut** (does the release App hold Workflows: write on cms?): push it at $(jq -r .cms_commit <<<"$CARD" | cut -c1-7) by hand before a security card needs it"
+    lane_say "could not cut $b"; return 0
+  fi
   case "$r" in created) SEC_NOTE="$b cut from the release commit" ;; *) SEC_NOTE="$b exists (a patch line), left as is" ;; esac
+}
+
+# carryback_pr <token> <branch> → the PR url, opening it when none is open (m4-6). A patch released
+# from security/X.Y goes back to cms main through a PR the owner merges (m4-8); prepare.sh refuses
+# a release from main while a published patch tag is not on it.
+carryback_pr() {
+  local tok="$1" b="$2" owner open
+  owner="${CMS_REPO%%/*}"
+  open="$(lane_curl GET "/repos/$CMS_REPO/pulls?state=open&base=main&head=$owner:$b" "$tok")" || return 1
+  if [ "$(jq 'length' <<<"$open")" -gt 0 ]; then jq -r '.[0].html_url' <<<"$open"; return 0; fi
+  lane_curl POST "/repos/$CMS_REPO/pulls" "$tok" "$(jq -cn --arg b "$b" --arg t "$TAG" --arg title "$(jq -r .title <<<"$CARD")" '
+    {head: $b, base: "main", title: "Carry \($t) back to main (\($b))",
+     body: "\($t) (\($title)) was released from `\($b)`. Merge this so main has the fix: a release from main is refused until every published patch is on it (plan m4-6)."}')" \
+    | jq -r .html_url
+}
+
+step_carryback() {
+  local ref url
+  ref="$(jq -r '.cms_ref // ""' <<<"$CARD")"
+  case "$ref" in security/[0-9]*.[0-9]*) ;; *) CARRY_NOTE="from ${ref:-main}, nothing to carry back"; return 0 ;; esac
+  if [ "$TARGET" != atelier-cms ]; then CARRY_NOTE="carry-back PR for $ref not opened (rehearsal)"; return 0; fi
+  url="$(carryback_pr "$TOK_CMS" "$ref")" || lane_die "could not open the carry-back PR $ref → main in $CMS_REPO"
+  CARRY_NOTE="carry-back PR $url"
 }
 
 # website_commit <token> <work dir> <source ref> <files…> → the commit sha, or "" when
@@ -356,10 +420,11 @@ run_url() { printf '%s/%s/actions/runs/%s\n' "${GITHUB_SERVER_URL:-https://githu
 
 results_md() {
   echo "**Released $TAG** to \`$REPO\` · [run]($(run_url)) · ${RELEASE_URL:-no release}"
+  if [ -n "${LANE_AUTO_NOTE:-}" ]; then echo; echo "$LANE_AUTO_NOTE"; fi
   echo
   echo "- image \`$IMAGE:$TAG\` = \`:latest\` = \`$MANIFEST_DIGEST\`"
   echo "- smoked + shipped: amd64 \`$D_amd64\`, arm64 \`$D_arm64\`"
-  echo "- cms tag \`$CMS_TAG\` · $SEC_NOTE"
+  echo "- cms tag \`$CMS_TAG\` · $SEC_NOTE · $CARRY_NOTE · $LEDGER_NOTE"
   echo "- $WEB_NOTE"
   echo
   cat "$REPORT"
@@ -402,9 +467,14 @@ on_exit() {
   exit "$rc"
 }
 
-STEPS="inputs version tokens card preflight cosign manifest sign sbom git release verify cms_tag security website report"
+STEPS="inputs version tokens card preflight cosign manifest sign sbom git release verify cms_tag security carryback ledger website report"
 
 main() {
+  # lane-auto.yml (the 24 h fallback, 0546) publishes a candidate from a run on main: it names the
+  # candidate here; GITHUB_SHA / GITHUB_REF_NAME of that run are main's.
+  if [ -n "${LANE_SHA:-}" ]; then
+    GITHUB_SHA="$LANE_SHA"; GITHUB_REF_NAME="${LANE_REF_NAME:?LANE_SHA needs LANE_REF_NAME}"
+  fi
   : "${GITHUB_REPOSITORY:?}" "${GITHUB_SHA:?}" "${GITHUB_REF_NAME:?}"
   REPO="$GITHUB_REPOSITORY"
   IMAGE="ghcr.io/$(tr '[:upper:]' '[:lower:]' <<<"$REPO")"
