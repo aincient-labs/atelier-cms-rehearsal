@@ -7,6 +7,11 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.33.2] — 2026-12-03
+
+### Security
+- drupal/metatag is updated to 2.2.8 (was 2.2.7): fixes REHEARSAL-2026-12-03-REJECT.
+
 ## [0.33.1] — 2026-12-03
 
 ### Security
