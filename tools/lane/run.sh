@@ -16,6 +16,10 @@
 #   chatui                 chat-ui vitest + typecheck.
 #   smoke <arch>[+grype]   docker/tests/smoke.sh on this runner's arch; +grype scans the image it
 #                          built with vex.openvex.json (unwaived fixable High/Critical block).
+#   upgrade                docker/tests/upgrade-from-released.sh: a site installed from the
+#                          previous release (the newest v* tag before this candidate, its image in
+#                          this repo's registry; LANE_UPGRADE_FROM overrides) upgrades onto an image
+#                          built from the candidate. No earlier release = nothing to upgrade from.
 #
 # Writes tools/lane/out/result-<job>[-<arg>].json ({job, arg, status, rc, duration_s, ...counts}),
 # also when the job fails, and exits with the job's status. verdict.sh sums the results.
@@ -335,6 +339,29 @@ job_smoke() {
     fi
   fi
   return "$rc"
+}
+
+# Existing installs must still upgrade (plan m5-e4): the previous release's image, installed fresh,
+# then the candidate's image on the same database volume.
+UPGRADE_IMAGE="aincient/cms:upgrade"
+job_upgrade() {
+  local from repo old tok
+  from="${LANE_UPGRADE_FROM:-$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^ 2>/dev/null || true)}"
+  if [ -z "$from" ]; then
+    extra '. + {upgrade: {skipped: "no earlier release"}}'
+    say "upgrade: no earlier v* tag before this candidate, nothing to upgrade from"
+    return 0
+  fi
+  repo="${GITHUB_REPOSITORY:-aincient-labs/atelier-cms}"
+  old="ghcr.io/${repo,,}:$from"
+  say "upgrade: $old → this candidate"
+  docker pull -q "$old" >/dev/null || { echo "::error::upgrade: cannot pull the previous release $old"; return 1; }
+  tok="${GITHUB_TOKEN:-}"
+  local secret=()
+  [ -z "$tok" ] || secret=(--secret "id=composer_github_token,env=GITHUB_TOKEN")
+  DOCKER_BUILDKIT=1 docker build "${secret[@]}" -f docker/Dockerfile -t "$UPGRADE_IMAGE" . >/dev/null
+  extra --arg from "$from" --arg old "$old" '. + {upgrade: {from: $from, image: $old}}'
+  OLD_IMAGE="$old" NEW_IMAGE="$UPGRADE_IMAGE" bash docker/tests/upgrade-from-released.sh
 }
 
 # --- dispatch -----------------------------------------------------------------------------------

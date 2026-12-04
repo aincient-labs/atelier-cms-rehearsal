@@ -8,6 +8,8 @@ name: Lane auto-release (24 h fallback)
 # secrets; the key is used only after they pass, on a candidate whose files differ from main
 # only in composer.json, composer.lock and CHANGELOG.md — so the publish code is main's code.
 # A maintainer stops the fallback by rejecting the waiting run in release-approval.
+# The wait is 24 h. Only the rehearsal sandbox (a repo named *-rehearsal) may shorten it, through
+# the repo variable LANE_AUTO_WAIT_MINUTES (set by an admin; plan m5-3); every other repo ignores it.
 
 on:
   schedule:
@@ -43,8 +45,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          WAIT_MIN: ${{ endsWith(github.repository, '-rehearsal') && vars.LANE_AUTO_WAIT_MINUTES || '1440' }}
         run: |
           now="$(date +%s)"
+          if ! [[ "$WAIT_MIN" =~ ^[0-9]+$ ]] || [ "$WAIT_MIN" -lt 1 ] || [ "$WAIT_MIN" -gt 1440 ]; then
+            echo "::error::LANE_AUTO_WAIT_MINUTES must be 1..1440 (got '$WAIT_MIN')"; exit 1
+          fi
+          wait_s=$(( WAIT_MIN * 60 ))
+          [ "$WAIT_MIN" = 1440 ] || echo "::notice::rehearsal: the fallback waits $WAIT_MIN min instead of 24 h"
           gh api "repos/$REPO/actions/workflows/lane-release.yml/runs?status=waiting&per_page=30" \
             --jq '.workflow_runs | sort_by(.created_at)[] | select(.head_branch | startswith("candidate/")) | "\(.id) \(.head_sha) \(.head_branch)"' \
             >"$RUNNER_TEMP/waiting.txt"
@@ -55,8 +63,8 @@ jobs:
             red="$(jq -r '[.[] | select(.name != "publish" and .conclusion != "success")] | length' <<<"$jobs")"
             if [ "$red" != 0 ]; then echo "$branch: $red job(s) not green — a person decides"; continue; fi
             waited=$(( now - $(date -d "$since" +%s) ))
-            if [ "$waited" -lt 86400 ]; then echo "$branch: waiting $((waited / 3600)) h of 24"; continue; fi
-            echo "$branch ($sha, run $id): waiting $((waited / 3600)) h, gate and builds green"
+            if [ "$waited" -lt "$wait_s" ]; then echo "$branch: waiting $((waited / 60)) of $WAIT_MIN min"; continue; fi
+            echo "$branch ($sha, run $id): waiting $((waited / 60)) min, gate and builds green"
             { echo "run_id=$id"; echo "sha=$sha"; echo "branch=$branch"; } >>"$GITHUB_OUTPUT"
             break
           done <"$RUNNER_TEMP/waiting.txt"
@@ -134,5 +142,5 @@ jobs:
           COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
           LANE_SHA: ${{ needs.check.outputs.sha }}
           LANE_REF_NAME: ${{ needs.check.outputs.branch }}
-          LANE_AUTO_NOTE: "Approved by the 24 h fallback (decision 0546): no maintainer answered within 24 h; main's checks passed (upstream-only, advisory-fixed versions, registry hashes, minimum age). Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.check.outputs.run_id }} was cancelled."
+          LANE_AUTO_NOTE: "Approved by the 24 h fallback (decision 0546): no maintainer answered within the fallback's wait (24 h; shorter only in the rehearsal sandbox); main's checks passed (upstream-only, advisory-fixed versions, registry hashes, minimum age). Run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ needs.check.outputs.run_id }} was cancelled."
         run: bash tools/lane/publish.sh

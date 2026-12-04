@@ -172,7 +172,20 @@ install_cosign() {
   sudo install -m 0755 "$t" "$COSIGN"; rm -f "$t"
   "$COSIGN" version >/dev/null
 }
-step_cosign() { install_cosign; }
+# The key must be the one behind this repo's cosign.pub BEFORE any tag moves: a wrong key would
+# otherwise leave :vX.Y.Z and :latest moved with no valid signature (atelier-cms 0.33.0, 2026-12-03:
+# the sandbox key, then the retired July key, were in the secret).
+cosign_pubkey() { "$COSIGN" public-key --key env://COSIGN_PRIVATE_KEY </dev/null; }
+step_cosign() {
+  install_cosign
+  [ -n "${COSIGN_PRIVATE_KEY:-}" ] || lane_die "COSIGN_PRIVATE_KEY is not set"
+  [ -f "$ROOT/cosign.pub" ] || lane_die "no cosign.pub in the candidate"
+  local pub
+  pub="$(cosign_pubkey 2>/dev/null)" || lane_die "COSIGN_PRIVATE_KEY does not open with COSIGN_PASSWORD: nothing tagged, nothing signed"
+  [ "$(tr -d '[:space:]' <<<"$pub")" = "$(tr -d '[:space:]' <"$ROOT/cosign.pub")" ] \
+    || lane_die "COSIGN_PRIVATE_KEY is not the key of this repo's cosign.pub (another repo's or a retired key?): nothing tagged, nothing signed"
+  lane_say "signing key matches cosign.pub"
+}
 
 manifest_digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
 # platform_manifest <ref> <arch> → the linux/<arch> image manifest digest inside an index.
@@ -365,7 +378,7 @@ carryback_pr() {
 step_carryback() {
   local ref url
   ref="$(jq -r '.cms_ref // ""' <<<"$CARD")"
-  case "$ref" in security/[0-9]*.[0-9]*) ;; *) CARRY_NOTE="from ${ref:-main}, nothing to carry back"; return 0 ;; esac
+  case "$ref" in security/[0-9]*.[0-9]* | rehearsal/security/[0-9]*.[0-9]*) ;; *) CARRY_NOTE="from ${ref:-main}, nothing to carry back"; return 0 ;; esac
   if [ "$TARGET" != atelier-cms ]; then CARRY_NOTE="carry-back PR for $ref not opened (rehearsal)"; return 0; fi
   url="$(carryback_pr "$TOK_CMS" "$ref")" || lane_die "could not open the carry-back PR $ref → main in $CMS_REPO"
   CARRY_NOTE="carry-back PR $url"
