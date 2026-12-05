@@ -58,7 +58,16 @@ jobs:
           gh api "repos/$REPO/actions/workflows/lane-release.yml/runs?status=waiting&per_page=30" \
             --jq '.workflow_runs | sort_by(.created_at)[] | select(.head_branch | startswith("candidate/")) | "\(.id) \(.head_sha) \(.head_branch)"' \
             >"$RUNNER_TEMP/waiting.txt"
+          # Only the newest candidate of a version may go (0549): a version prepared again (a newer
+          # card lists every current finding) supersedes the older one, waiting or not.
+          gh api "repos/$REPO/actions/workflows/lane-release.yml/runs?per_page=100" \
+            --jq '.workflow_runs | sort_by(.created_at)[] | select(.head_branch | startswith("candidate/")) | "\(.id) \(.head_branch)"' \
+            >"$RUNNER_TEMP/all.txt"
+          declare -A newest=()
+          while read -r rid rbranch; do v="${rbranch#candidate/}"; newest["${v%%-*}"]="$rid"; done <"$RUNNER_TEMP/all.txt"
           while read -r id sha branch; do
+            v="${branch#candidate/}"; v="${v%%-*}"
+            if [ "${newest[$v]:-$id}" != "$id" ]; then echo "$branch: a newer candidate of $v exists (run ${newest[$v]}) — superseded, never released by the fallback"; continue; fi
             jobs="$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[]' | jq -s .)"
             since="$(jq -r '[.[] | select(.name == "publish" and .status == "waiting")] | first | .created_at // empty' <<<"$jobs")"
             [ -n "$since" ] || continue
