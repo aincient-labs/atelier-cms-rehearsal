@@ -7,6 +7,11 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
+## [0.33.7] — 2026-12-05
+
+### Security
+- drupal/ctools is updated to 4.1.2 (was 4.1.1): fixes REHEARSAL-0549-B.
+
 ## [0.33.6] — 2026-12-05
 
 **Rehearsal base for patch branches with one owner (decision 0549, sandbox only).**
