@@ -7,16 +7,11 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
-## [0.33.3] — 2026-12-04
+## [0.33.4] — 2026-12-05
 
-### Security
-- twig/twig is updated to v3.31.1 (was v3.31.0): fixes CVE-2026-133767.
-
-## [0.33.2] — 2026-12-04
-
-**Rehearsal base for the 24 h fallback (sandbox only).**
-- Holds Twig at 3.31.0 so the sandbox has a real advisory for the fallback to patch. Never
-  released to atelier-cms.
+**Rehearsal base for the 24 h fallback timer (sandbox only).**
+- Ships the fallback timer (`lane-timer.yml`) and holds Twig at 3.31.0, so the next security patch
+  is released by the timer alone. Never released to atelier-cms.
 
 ## [0.33.0] — 2026-12-02
 

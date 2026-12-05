@@ -2,6 +2,8 @@ name: Lane auto-release (24 h fallback)
 
 # Decisions 0545 D-01 and 0546 (plan m3-3): an upstream-only security patch whose candidate has
 # waited 24 h for the release approval releases without a person, if main's own checks pass.
+# Started by lane-timer.yml 24 h after a candidate's builds finish (decision 0548); the hourly
+# schedule is only a backstop, because GitHub drops scheduled runs.
 # Safety: this file runs from main only (schedule; a dispatch on another ref gets no secrets,
 # because environment release-auto admits main alone), and main moves only through an approved
 # release. The checks (tools/lane/auto-check.sh, from main's checkout) run in a job with no
@@ -60,7 +62,7 @@ jobs:
             jobs="$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '.jobs[]' | jq -s .)"
             since="$(jq -r '[.[] | select(.name == "publish" and .status == "waiting")] | first | .created_at // empty' <<<"$jobs")"
             [ -n "$since" ] || continue
-            red="$(jq -r '[.[] | select(.name != "publish" and .conclusion != "success")] | length' <<<"$jobs")"
+            red="$(jq -r '[.[] | select(.name != "publish" and .name != "timer" and .conclusion != "success")] | length' <<<"$jobs")"
             if [ "$red" != 0 ]; then echo "$branch: $red job(s) not green — a person decides"; continue; fi
             waited=$(( now - $(date -d "$since" +%s) ))
             if [ "$waited" -lt "$wait_s" ]; then echo "$branch: waiting $((waited / 60)) of $WAIT_MIN min"; continue; fi
