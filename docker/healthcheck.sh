@@ -12,18 +12,30 @@ DRUSH="${DRUSH:-/opt/drupal/vendor/bin/drush} --root=${DRUPAL_ROOT}"
 
 fail() { printf '[health] FAIL: %s\n' "$*" >&2; exit 1; }
 
+# Every drush answer is read into a variable before it is searched. Never pipe
+# drush into `grep -q` here: under pipefail, grep stopping at the first match
+# can kill drush with SIGPIPE and fail the pipeline, so a healthy site failed
+# ("module not enabled") and a site with pending updates could pass.
+has() { grep -q "$@" <<<"$answer"; }
+
+# 0. Not while the entrypoint serves the maintenance page: the database belongs
+#    to another version (entrypoint.sh). Never set during converge's own gate.
+[ -e "${AINCIENT_MAINTENANCE_FLAG:-/run/atelier/maintenance}" ] \
+  && fail "maintenance page: this version's code does not match the database (see the converge log)"
+
 # 1. Drupal bootstraps.
-$DRUSH status --field=bootstrap 2>/dev/null | grep -qi 'Successful' \
-  || fail "Drupal does not bootstrap"
+answer="$($DRUSH status --field=bootstrap 2>/dev/null || true)"
+has -i 'Successful' || fail "Drupal does not bootstrap"
 
 # 2. The AIncient modules are enabled.
+answer="$($DRUSH pm:list --status=enabled --field=name 2>/dev/null || true)"
 for m in aincient_core aincient_chat aincient_assistant_ui aincient_pages; do
-  $DRUSH pm:list --status=enabled --field=name 2>/dev/null | grep -qx "$m" \
-    || fail "module not enabled: $m"
+  has -x "$m" || fail "module not enabled: $m"
 done
 
 # 3. No database updates are left pending (i.e. converge finished the job).
-if $DRUSH updatedb:status --format=string 2>/dev/null | grep -q .; then
+answer="$($DRUSH updatedb:status --format=string 2>/dev/null || true)"
+if has .; then
   fail "pending database updates remain after converge"
 fi
 
@@ -54,7 +66,42 @@ case "$front_status" in
 esac
 if [ "$front_status" -ge 400 ]; then
   front=$($DRUSH cget system.site page.front --format=string 2>/dev/null || echo '?')
-  fail "front page returns HTTP $front_status for an anonymous visitor (page.front = ${front}) — the site has no working front door"
+  # An owner can choose a front page that refuses visitors on purpose or by
+  # accident: a page never published (403), or one later deleted (404). That is
+  # the site's CONTENT, not a broken site, and it was so before any update, so
+  # failing on it rolled back healthy upgrades (OSS Kerala, 0.37.0 + 0.38.0;
+  # DECISIONS 0562). Only those two causes pass, with a warning; a published front
+  # page that refuses, a path that doesn't resolve, or a 5xx still fails. A fresh
+  # install is strict (AINCIENT_HEALTH_STRICT_FRONT=1, set by converge): its front
+  # page is ours, seeded, and must open.
+  #
+  # The cause is read from the front path itself, not by comparing with the
+  # state before an upgrade: converge runs in the NEW image, so a "before" render
+  # would be new code on the old schema (DECISIONS 0562).
+  cause=""
+  if [ "${AINCIENT_HEALTH_STRICT_FRONT:-0}" != "1" ] && { [ "$front_status" = "403" ] || [ "$front_status" = "404" ]; }; then
+    cause="$($DRUSH php:eval '
+      $front = (string) \Drupal::config("system.site")->get("page.front");
+      $path = \Drupal::service("path_alias.manager")->getPathByAlias($front);
+      if (preg_match("#^/node/(\d+)$#", $path, $m)) {
+        $node = \Drupal::entityTypeManager()->getStorage("node")->load($m[1]);
+        if ($node === NULL) {
+          print "FRONTCAUSE=gone";
+        }
+        elseif (!$node->isPublished()) {
+          print "FRONTCAUSE=unpublished:" . str_replace(["\n", "\r"], " ", $node->label());
+        }
+      }
+    ' 2>/dev/null | sed -n 's/.*FRONTCAUSE=\(.*\)$/\1/p' | tail -1)" || cause=""
+  fi
+  case "$front_status:$cause" in
+    403:unpublished:*)
+      printf '[health] WARN: front page returns HTTP 403 because "%s" (page.front = %s) is not published — a content setting, not a broken site; publish it or choose another front page\n' "${cause#unpublished:}" "$front" >&2 ;;
+    404:gone)
+      printf '[health] WARN: front page returns HTTP 404 because the page it points at (page.front = %s) no longer exists — a content setting, not a broken site; choose another front page\n' "$front" >&2 ;;
+    *)
+      fail "front page returns HTTP $front_status for an anonymous visitor (page.front = ${front}) — the site has no working front door" ;;
+  esac
 fi
 
 # 5. A DYNAMIC route renders. `/` is the one URL on the site that is always warm:
@@ -105,11 +152,12 @@ fi
 #
 #    Probe by printing a token and grepping it: exit() codes from `drush php:eval`
 #    are not reliable.
-if ! $DRUSH php:eval '
+answer="$($DRUSH php:eval '
   $r = \Drupal::service("aincient_core.model_role_resolver");
   $b = $r->binding($r->defaultRole());
   print !empty($b["provider_id"]) && !empty($b["model_id"]) ? "AI_OK" : "";
-' 2>/dev/null | grep -q AI_OK; then
+' 2>/dev/null || true)"
+if ! has AI_OK; then
   printf '[health] WARN: no AI provider connected yet — chat will not work until you connect a provider in the console (first-run onboarding wizard)\n' >&2
 fi
 

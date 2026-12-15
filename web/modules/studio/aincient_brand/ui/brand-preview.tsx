@@ -6,24 +6,44 @@ import {
   getBrandOverrides,
   getPendingFonts,
   type BrandOverrides,
+  apiUrl,
+  getChromeDraft,
+  subscribeChromeDraft,
+  type ChromeDraft,
   interceptPreviewLinks,
   injectPreviewScrollbar,
   neutralizePreviewTabbing,
 } from "@console/sdk";
+import { applyLogoDraft, syncAutoLogos, type LogoDraft } from "./logo-pick";
 
 /**
- * Google Fonts stylesheet URL for the staged families. Mirrors
- * BrandRepository::fontLinkHref so the preview loads exactly the typefaces a
- * preset will apply on Publish — the names are also validated server-side, and
- * we build the URL ourselves, so this can't carry an injected URL.
+ * Same-origin stylesheets for the curated families (family => URL), from the
+ * Brand manifest's `font_hrefs`. The brand studio sets it once the manifest
+ * loads; until then (or for a family outside the curated set) the preview
+ * falls back to Google Fonts.
  */
-function fontHref(fonts: string[] | null): string {
-  if (!fonts || fonts.length === 0) return "";
-  const parts = fonts
-    .map((f) => f.trim())
-    .filter(Boolean)
+let localFontHrefs: Record<string, string> = {};
+export function setLocalFontHrefs(map: Record<string, string> | null | undefined): void {
+  localFontHrefs = map ?? {};
+}
+
+/**
+ * The stylesheets that load the staged families: the bundled same-origin file
+ * for each curated family, plus one Google Fonts URL for any others. Mirrors
+ * BrandRepository::fontLinkHref for the Google part — the names are also
+ * validated server-side, and we build the URL ourselves, so this can't carry an
+ * injected URL.
+ */
+export function fontHrefs(fonts: string[] | null): string[] {
+  if (!fonts || fonts.length === 0) return [];
+  const names = [...new Set(fonts.map((f) => f.trim()).filter(Boolean))];
+  const local = names.filter((f) => localFontHrefs[f]).map((f) => localFontHrefs[f]);
+  const remote = names
+    .filter((f) => !localFontHrefs[f])
     .map((f) => `family=${f.replace(/ /g, "+")}:wght@400;500;600;700;800`);
-  return parts.length ? `https://fonts.googleapis.com/css2?${parts.join("&")}&display=swap` : "";
+  const out = [...new Set(local)];
+  if (remote.length) out.push(`https://fonts.googleapis.com/css2?${remote.join("&")}&display=swap`);
+  return out;
 }
 
 /** Whether the staged draft differs from the saved brand (gates Compare). */
@@ -104,6 +124,16 @@ export function BrandPreview() {
   // release mid-momentum (the old drift) and can't get stuck if no event fires.
   const echoY = useRef<{ draft: number; saved: number }>({ draft: -1, saved: -1 });
 
+  // The Identity card's draft logos, resolved to URLs (null = none staged yet).
+  // The server renders the SAVED logos; the preview swaps in the draft ones and
+  // re-picks by background whenever either the logos or the colours change.
+  const logoDraft = useRef<LogoDraft | null>(null);
+  const applyLogos = useCallback(() => {
+    const doc = frameRef.current?.contentDocument;
+    if (logoDraft.current) applyLogoDraft(doc, logoDraft.current);
+    syncAutoLogos(doc);
+  }, []);
+
   const apply = useCallback((overrides: BrandOverrides) => {
     const root = frameRef.current?.contentDocument?.documentElement;
     if (!root) return;
@@ -117,7 +147,55 @@ export function BrandPreview() {
       next.add(key);
     }
     applied.current = next;
-  }, []);
+    // Draft colours can flip a surface dark or light: re-pick its logo (0559).
+    applyLogos();
+  }, [applyLogos]);
+
+  // Follow the Identity card's logo draft (0559). Tokens resolve to the same
+  // display-size derivative the server renders (SiteIdentity::LOGO_STYLE).
+  useEffect(() => {
+    let seq = 0;
+    const urls = new Map<string, string>();
+    const resolve = async (token: string): Promise<string> => {
+      if (!token) return "";
+      const known = urls.get(token);
+      if (known !== undefined) return known;
+      try {
+        const res = await fetch(apiUrl(`/media/url?token=${encodeURIComponent(token)}&style=large`), {
+          credentials: "same-origin",
+        });
+        const data = res.ok ? await res.json() : null;
+        const url = typeof data?.url === "string" ? data.url : "";
+        urls.set(token, url);
+        return url;
+      } catch {
+        return "";
+      }
+    };
+    const onDraft = async (draft: ChromeDraft | null) => {
+      const mine = ++seq;
+      if (!draft) {
+        logoDraft.current = null;
+        return;
+      }
+      const [light, dark] = await Promise.all([
+        resolve(draft.identity.logo ?? ""),
+        resolve(draft.identity.logo_dark ?? ""),
+      ]);
+      if (mine !== seq) return;
+      logoDraft.current = {
+        light,
+        dark,
+        show: {
+          header: draft.chrome.header?.logo_variant as string | undefined,
+          footer: draft.chrome.footer?.logo_variant as string | undefined,
+        },
+      };
+      applyLogos();
+    };
+    void onDraft(getChromeDraft());
+    return subscribeChromeDraft((d) => void onDraft(d));
+  }, [applyLogos]);
 
   // A preset stages web fonts that can't be expressed as a CSS var. Load the
   // matching Google Fonts stylesheet into the iframe so the font-family override
@@ -129,12 +207,7 @@ export function BrandPreview() {
     // re-runs this once the document settles, so nothing is lost by bailing.
     const doc = frameRef.current?.contentDocument;
     if (!doc?.head) return;
-    const href = fontHref(getPendingFonts());
-    let link = doc.head.querySelector<HTMLLinkElement>("link[data-ain-fonts]");
-    if (!href) {
-      link?.remove();
-      return;
-    }
+    const hrefs = fontHrefs(getPendingFonts());
     // Re-set the font-family overrides once the web fonts finish loading. The
     // font-family token repaints synchronously, but the @font-face files arrive
     // async; without this the preview can paint the fallback and never swap —
@@ -144,14 +217,22 @@ export function BrandPreview() {
     const reapplyWhenReady = () => {
       doc.fonts?.ready.then(() => apply(getBrandOverrides())).catch(() => {});
     };
-    if (!link) {
-      link = doc.createElement("link");
+    // One link per stylesheet, keyed by its URL: drop the ones the draft no
+    // longer needs, add the missing ones.
+    const existing = [...doc.head.querySelectorAll<HTMLLinkElement>("link[data-ain-fonts]")];
+    for (const link of existing) {
+      if (!hrefs.includes(link.getAttribute("data-ain-fonts") ?? "")) link.remove();
+    }
+    if (hrefs.length === 0) return;
+    for (const href of hrefs) {
+      if (existing.some((l) => l.isConnected && l.getAttribute("data-ain-fonts") === href)) continue;
+      const link = doc.createElement("link");
       link.rel = "stylesheet";
-      link.setAttribute("data-ain-fonts", "");
+      link.setAttribute("data-ain-fonts", href);
       link.addEventListener("load", reapplyWhenReady);
+      link.href = href;
       doc.head.appendChild(link);
     }
-    if (link.href !== href) link.href = href;
     reapplyWhenReady();
   }, [apply]);
 

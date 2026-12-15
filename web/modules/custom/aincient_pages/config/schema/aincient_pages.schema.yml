@@ -57,6 +57,9 @@ aincient_pages.identity:
     logo:
       type: string
       label: 'Logo media token (media:<id>, or empty)'
+    logo_dark:
+      type: string
+      label: 'Logo for dark backgrounds, media token (media:<id>, or empty = the logo)'
     favicon:
       type: string
       label: 'Favicon media token (media:<id>, or empty)'
@@ -97,12 +100,18 @@ aincient_pages.chrome:
         logo_size:
           type: string
           label: 'Logo size (small|medium|large)'
+        logo_variant:
+          type: string
+          label: 'Which logo the header shows (auto|logo|dark)'
         sticky:
           type: boolean
           label: 'Stick the header to the top on scroll'
         nav_alignment:
           type: string
           label: 'Nav alignment (end|center|start)'
+        breadcrumbs:
+          type: boolean
+          label: 'Show breadcrumbs on pages below the top level of the site structure'
     footer:
       type: mapping
       label: 'Footer layout'
@@ -113,6 +122,9 @@ aincient_pages.chrome:
         logo_size:
           type: string
           label: 'Logo size (small|medium|large)'
+        logo_variant:
+          type: string
+          label: 'Which logo the footer shows (auto|logo|dark)'
         show_tagline:
           type: boolean
           label: 'Show the tagline under the footer name'
@@ -244,3 +256,16 @@ aincient_pages.site_constraint:
       label: 'Built-in components rendered as the ORIGINAL although a pack overrides them (SDC ids, e.g. atelier:hero)'
       sequence:
         type: string
+    pairs:
+      type: sequence
+      label: 'Which of a same-name component pair (built-in + pack) is offered, by short name'
+      sequence:
+        type: mapping
+        label: 'Pair choice'
+        mapping:
+          use:
+            type: string
+            label: 'Full id of the chosen component (provider:name)'
+          per_kind:
+            type: boolean
+            label: 'A kind naming one of the pair by full id keeps that one'

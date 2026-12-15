@@ -104,6 +104,14 @@ final class ComponentCatalog {
   public const RENDERER_RESERVED = ['accordion', 'collection', 'embed', 'image', 'markdown'];
 
   /**
+   * Props every TOP-LEVEL placeable accepts without declaring them: `anchor`
+   * renders as the slot wrapper's id ({@see \Drupal\aincient_pages\PageStore::clampProps},
+   * which drops it on a container's child block). The linter must treat them
+   * as known, or the agent is told to "fix" a valid anchor away.
+   */
+  public const UNIVERSAL_PROPS = ['anchor'];
+
+  /**
    * Enumerations shared across the grammar.
    */
   public const TONES = ['default', 'muted', 'brand', 'inverted'];
@@ -145,11 +153,16 @@ final class ComponentCatalog {
     'images' => 'repeatable images: [{image,caption}].',
     'quotes' => 'repeatable testimonial quotes: [{quote,author,role,avatar}]. `quote` accepts inline Markdown (links/bold/italic/code).',
     'members' => 'repeatable people: [{name,role,bio,avatar}]. `bio` accepts inline Markdown (links/bold/italic/code).',
-    'tiers' => 'repeatable pricing tiers: [{name,price,period,description,features,cta_label,cta_url,featured}]. `description` accepts inline Markdown (links/bold/italic/code).',
+    'tiers' => 'repeatable pricing tiers: [{name,image,price,period,description,features,cta_label,cta_url,featured}]. `image` is optional (a media token; full card width at the top in a 4:3 frame, cropped or whole per the section `fit`). `description` accepts inline Markdown (links/bold/italic/code).',
     'questions' => 'repeatable Q&A pairs: [{question,answer}]. `answer` accepts inline Markdown (links/bold/italic/code).',
     'cards' => 'repeatable tiles for a grid container: [{title,body,icon,image,cta_label,cta_url}]. `body` accepts inline Markdown (links/bold/italic/code).',
     'exclusive' => 'whether at most one panel may be open at a time (boolean).',
     'lightbox' => 'whether clicking an image opens it full-size in an overlay viewer (boolean).',
+    'size' => 'how big the marks are: small, medium or large (absent = medium).',
+    'height' => 'how tall a band of slides is: medium (60% of the screen, the default), tall (80%) or full (the whole screen). Leave it out unless the owner asks.',
+    'autoplay' => 'whether a carousel of slides moves on by itself, with a pause button (boolean; off unless the owner asks).',
+    'slides' => 'repeatable picture slides: [{image,eyebrow,heading,body,cta_label,cta_url,secondary_label,secondary_url}]. `image` is a media token shown behind the text; `body` accepts inline Markdown. The studio adds `overlay` (the dark gradient, on unless switched off) and `fit` (crop|whole; absent = worked out from the picture).',
+    'fit' => 'how an image sits in its frame: crop fills the frame (cuts the edges), whole shows the entire picture at its own shape. New sections start whole.',
     'panels' => 'repeatable disclosure panels: [{label, open, blocks:[{component,props}]}].',
   ];
 
@@ -235,13 +248,69 @@ final class ComponentCatalog {
    * the SDC's `type: boolean` prop (which 500s the render). A new boolean prop
    * word MUST be added here.
    */
-  public const BOOLEAN_PROPS = ['exclusive', 'lightbox'];
+  public const BOOLEAN_PROPS = ['exclusive', 'lightbox', 'autoplay'];
 
   /**
    * TRUE if a prop holds a boolean (render a checkbox — see BOOLEAN_PROPS).
    */
   public static function isBooleanProp(string $name): bool {
     return in_array($name, self::BOOLEAN_PROPS, TRUE);
+  }
+
+  /**
+   * ROW-FIELD names (inside a repeatable's rows) that hold a LIST of strings —
+   * pricing tiers' `features`. The studio renders a one-per-line textarea for
+   * them; normalizeRows() turns a stored string into the list the twig loops
+   * over (atelier-cms#47: a text box stored a string, `for` printed nothing).
+   */
+  public const ROW_LIST_FIELDS = ['features'];
+
+  /**
+   * ROW-FIELD names that hold a boolean — pricing tiers' `featured`. The studio
+   * renders a checkbox; normalizeRows() coerces a stored string (a text box let
+   * "no" mark a tier featured).
+   */
+  public const ROW_BOOLEAN_FIELDS = ['featured', 'overlay'];
+
+  /**
+   * Typed row fields of every repeatable in $props (ROW_LIST_FIELDS → string
+   * list, ROW_BOOLEAN_FIELDS → bool). Rows are lists of arrays; anything else
+   * passes through untouched, so a component without these fields is a no-op.
+   *
+   * @param array<string, mixed> $props
+   *
+   * @return array<string, mixed>
+   */
+  public static function normalizeRows(array $props): array {
+    foreach ($props as $prop => $rows) {
+      if (!is_array($rows) || !array_is_list($rows)) {
+        continue;
+      }
+      foreach ($rows as $i => $row) {
+        if (!is_array($row)) {
+          continue;
+        }
+        foreach (self::ROW_LIST_FIELDS as $field) {
+          if (!array_key_exists($field, $row)) {
+            continue;
+          }
+          $value = $row[$field];
+          $items = is_array($value) ? $value : (is_scalar($value) ? preg_split('/\R/', (string) $value) : []);
+          $row[$field] = array_values(array_filter(
+            array_map(static fn($item): string => is_scalar($item) ? trim((string) $item) : '', $items),
+            static fn(string $item): bool => $item !== '',
+          ));
+        }
+        foreach (self::ROW_BOOLEAN_FIELDS as $field) {
+          if (array_key_exists($field, $row) && !is_bool($row[$field])) {
+            $row[$field] = filter_var($row[$field], FILTER_VALIDATE_BOOLEAN);
+          }
+        }
+        $rows[$i] = $row;
+      }
+      $props[$prop] = $rows;
+    }
+    return $props;
   }
 
   /**
@@ -315,16 +384,11 @@ final class ComponentCatalog {
    */
   public static function linkTargetNote(): string {
     return implode("\n", [
-      'LINK TARGETS (' . implode(' / ', self::LINK_PROPS) . ') accept THREE forms:',
-      '  - an absolute URL for an external site — https://example.com',
-      '  - a path on this site — /pricing',
-      '  - a page REFERENCE TOKEN — entity:node:15 — which resolves to that page\'s live',
-      '    URL at render and keeps working if the page is later renamed or re-aliased.',
-      'PREFER the token for anything on this site. Never guess a path: if the destination is',
-      'not in SITE DESTINATIONS below, call find_reference (types "node") to get its token.',
-      'If it genuinely does not exist, leave the link prop unset and say so — a button with an',
-      'invented target is worse than no button (and one pointing at a deleted or unpublished',
-      'page is dropped from the page entirely at render, label and all).',
+      'LINK TARGETS (' . implode(' / ', self::LINK_PROPS) . '): an external https:// URL, a path on this site (/pricing),',
+      'or, preferred for this site, a page token like entity:node:15 (it survives renames). Never guess a target:',
+      'take it from SITE DESTINATIONS, else call find_reference (types "node"); type a path only when the user',
+      'gives one. If the page does not exist, leave the link unset and say so (a link to a deleted or',
+      'unpublished page is dropped at render, label and all).',
     ]);
   }
 
@@ -338,11 +402,9 @@ final class ComponentCatalog {
    */
   public static function anchorNote(): string {
     return implode("\n", [
-      'IN-PAGE ANCHORS: EVERY section additionally accepts `anchor` — a lowercase slug',
-      '(letters, digits, hyphens; e.g. anchor: "pricing"). A link prop may then point at it as',
-      '`#pricing` (same page) or `/plans#pricing` (another page). Set one only when something',
-      'links to it (a "jump to" nav, a button to a lower section). Headings inside a `markdown`',
-      'section get an id from their text automatically: "## Our team" is reachable as #our-team.',
+      'IN-PAGE ANCHORS: any section may take `anchor`, a lowercase slug (e.g. "pricing"), so a link can jump',
+      'to it as `#pricing` or `/plans#pricing`. Set one only when something links to it. Headings in a',
+      '`markdown` section get one automatically: "## Our team" is #our-team.',
     ]);
   }
 

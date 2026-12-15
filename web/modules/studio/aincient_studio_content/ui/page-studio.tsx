@@ -85,14 +85,17 @@ import {
   activeStudioKey,
   openBlock,
   groupByProvider,
+  studioName,
 } from "@console/sdk";
 import { useConsoleChat } from "@console/aui";
 import { SeoMetaGroup } from "./seo-meta-group";
 import { TeaserGroup } from "./teaser-group";
 import { BlogGroup } from "./blog-group";
 import { moveItem } from "./move-item";
+import { canAddRow, isOnWithDefault, listText, newRow, propShown, rowUid } from "./row-fields";
 import { retiredReason } from "./retired-slot";
 import { AddToMenuRow } from "./add-to-menu";
+import { lockBannerText } from "./lock-banner";
 
 /** One site language (GET /atelier/page/manifest → translation.languages). */
 type Lang = { id: string; label: string; default: boolean };
@@ -116,6 +119,21 @@ type PropDef = {
   enum?: string[];
   /** A repeatable row shape, e.g. "[{value,label}]" — render a rows editor. */
   shape?: string;
+  /** Row fields of `shape` that hold a list of strings (pricing `features`) —
+   *  render a one-per-line textarea, store an array (atelier-cms#47). */
+  list_fields?: string[];
+  /** Row fields of `shape` that hold a boolean (pricing `featured`) — render a
+   *  checkbox, store a bool. */
+  boolean_fields?: string[];
+  /** Row fields of `shape` with fixed choices (slides `fit`) — render a select;
+   *  "" is the "work it out" choice and stores nothing. */
+  enum_fields?: Record<string, string[]>;
+  /** The most rows the section takes (slides: 6) — Add hides at the cap. */
+  max_rows?: number;
+  /** Values a new row starts with (slides: overlay on). */
+  row_defaults?: Record<string, unknown>;
+  /** The variants this prop shows on (D-04: hero image = split only). */
+  variants?: string[];
   /** This prop holds an image (a media:<id> token) — render a media picker. */
   image?: boolean;
   /** This prop holds a link target (a URL, a path, or a page reference token) —
@@ -1116,9 +1134,7 @@ export function PageStudio({ onClose }: { onClose: () => void }) {
       {lockHeldBy && !isBlock && (
         <div className="ain-studio__conflict" role="alert">
           <span className="ain-studio__conflictmsg">
-            {lockHeldBy.mine
-              ? `You’re editing this page in another tab${lockSince ? ` (opened ${lockSince})` : ""}. Take over here to make changes — the other tab will lose the lock and any unsaved edits there.`
-              : `${lockHeldBy.name} is editing this page${lockHeldBy.studio ? ` in ${lockHeldBy.studio}` : ""}${lockSince ? `, since ${lockSince}` : ""}. Take over to make changes — their unsaved edits will be lost.`}
+            {lockBannerText(lockHeldBy, lockSince, studioName)}
           </span>
           <div className="ain-studio__confirmbtns">
             <Button
@@ -1779,7 +1795,12 @@ function SectionCard({
   const changed = diff?.changed ?? new Set<string>();
   // Content props lead; the structural appearance knobs (tone/variant/columns)
   // tuck into a hairline-led subgroup so the copy fields read first.
-  const content = props.filter((p) => !STRUCTURAL_PROPS.has(p.name));
+  // A prop limited to some variants hides on the others (D-04: a Centered
+  // hero offers no image). Its stored value is kept, never shown.
+  const variantEnum = props.find((p) => p.name === "variant")?.enum;
+  const content = props.filter(
+    (p) => !STRUCTURAL_PROPS.has(p.name) && propShown(p.variants, section.props.variant, variantEnum),
+  );
   const appearance = props.filter((p) => STRUCTURAL_PROPS.has(p.name));
   if (!appearance.some((p) => p.name === ANCHOR_PROP)) {
     appearance.push({ name: ANCHOR_PROP, meaning: anchorMeaning });
@@ -1798,6 +1819,7 @@ function SectionCard({
       // A symmetric translation inherits structural props from the source —
       // lock them here so an edit can't be silently dropped on save.
       disabled={locked && STRUCTURAL_PROPS.has(prop.name)}
+      rowsLocked={locked}
       // Per-field dirty marker + revert. On a section with no saved counterpart
       // each populated prop reads as changed; reverting clears it (no baseline).
       dirty={changed.has(prop.name)}
@@ -1935,6 +1957,7 @@ function PropControl({
   blockDefs,
   onChange,
   disabled = false,
+  rowsLocked = false,
   dirty = false,
   onRevert,
 }: {
@@ -1953,6 +1976,9 @@ function PropControl({
   onChange: (value: unknown) => void;
   /** Locked (inherited from the source layout) — shown read-only for context. */
   disabled?: boolean;
+  /** A symmetric translation (0568): rows follow the source, so they can be
+   *  edited but not added, removed or reordered. */
+  rowsLocked?: boolean;
   /** This prop differs from the saved baseline — show the marker + revert. */
   dirty?: boolean;
   /** Revert just this prop to its saved value. */
@@ -1973,6 +1999,7 @@ function PropControl({
         blockComponents={blockComponents}
         blockDefs={blockDefs}
         onChange={onChange}
+        rowsLocked={rowsLocked}
         dirty={dirty}
         revert={revert}
       />
@@ -1988,6 +2015,7 @@ function PropControl({
         imageProps={imageProps}
         linkProps={linkProps}
         onChange={onChange}
+        rowsLocked={rowsLocked}
         dirty={dirty}
         revert={revert}
       />
@@ -2143,6 +2171,10 @@ function PropControl({
   );
 }
 
+/** Why a symmetric translation can't add, remove or reorder rows (0568). */
+const ROWS_LOCKED_HINT =
+  "Rows follow the source page in this language. To add, remove or reorder them here, give this language its own layout.";
+
 /** Editor for a repeatable prop (a list of homogeneous rows). */
 function RowsControl({
   prop,
@@ -2150,6 +2182,7 @@ function RowsControl({
   imageProps,
   linkProps,
   onChange,
+  rowsLocked = false,
   dirty = false,
   revert,
 }: {
@@ -2160,17 +2193,23 @@ function RowsControl({
   /** Row-field names that hold a link target (render the URL｜Page control). */
   linkProps: Set<string>;
   onChange: (value: unknown) => void;
+  /** Rows follow the source (symmetric translation): no add/remove/reorder. */
+  rowsLocked?: boolean;
   /** The whole repeatable differs from the saved baseline. */
   dirty?: boolean;
   /** The pre-built per-field revert marker (reverts the whole list). */
   revert?: ReactNode;
 }) {
   const fields = useMemo(() => shapeFields(prop.shape ?? ""), [prop.shape]);
+  const listFields = useMemo(() => new Set(prop.list_fields ?? []), [prop.list_fields]);
+  const boolFields = useMemo(() => new Set(prop.boolean_fields ?? []), [prop.boolean_fields]);
+  const enumFields = prop.enum_fields ?? {};
+  const defaults = prop.row_defaults ?? {};
   const setField = (rowIdx: number, field: string, fieldValue: unknown) => {
     const next = value.map((row, i) => (i === rowIdx ? { ...row, [field]: fieldValue } : row));
     onChange(next);
   };
-  const addRow = () => onChange([...value, Object.fromEntries(fields.map((f) => [f, ""]))]);
+  const addRow = () => onChange([...value, newRow(fields, listFields, boolFields, defaults)]);
   const removeRow = (rowIdx: number) => onChange(value.filter((_, i) => i !== rowIdx));
 
   // Reorder — the section stack's two paths, at row scale: a hover grip that
@@ -2222,7 +2261,7 @@ function RowsControl({
               dragRow.current = null;
             }}
           >
-            {value.length > 1 && (
+            {value.length > 1 && !rowsLocked && (
               <span
                 className="ain-content-row__grip"
                 draggable
@@ -2261,6 +2300,65 @@ function RowsControl({
                     value={row[field]}
                     onChange={(v) => setField(rowIdx, field, v)}
                   />
+                ) : listFields.has(field) ? (
+                  // A list of strings (pricing `features`): one item per line.
+                  // Lines are kept raw while typing (a trailing empty line is
+                  // how a new item starts); the server drops empties on save.
+                  <label key={field} className="ain-field">
+                    <span className="ain-field__label">
+                      <span className="ain-field__labeltext">{humanize(field)}</span>
+                    </span>
+                    <textarea
+                      className="ain-field__input ain-field__textarea"
+                      value={listText(row[field])}
+                      onChange={(e) => setField(rowIdx, field, e.target.value.split("\n"))}
+                      placeholder="One per line"
+                      spellCheck={false}
+                      rows={4}
+                    />
+                  </label>
+                ) : enumFields[field] ? (
+                  // Fixed choices (slides `fit`): "" = worked out by the section.
+                  <label key={field} className="ain-field">
+                    <span className="ain-field__label">
+                      <span className="ain-field__labeltext">{humanize(field)}</span>
+                    </span>
+                    <select
+                      className="ain-field__input"
+                      value={String(row[field] ?? "")}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === "") {
+                          const next = value.map((r, i) => {
+                            if (i !== rowIdx) return r;
+                            const { [field]: _drop, ...rest } = r;
+                            return rest;
+                          });
+                          onChange(next);
+                        } else {
+                          setField(rowIdx, field, v);
+                        }
+                      }}
+                    >
+                      {enumFields[field].map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt === "" ? "Automatic" : humanize(opt)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : boolFields.has(field) ? (
+                  <label key={field} className="ain-field ain-field--check">
+                    <input
+                      type="checkbox"
+                      className="ain-field__checkbox"
+                      checked={isOnWithDefault(row[field], defaults[field])}
+                      onChange={(e) => setField(rowIdx, field, e.target.checked)}
+                    />
+                    <span className="ain-field__label">
+                      <span className="ain-field__labeltext">{humanize(field)}</span>
+                    </span>
+                  </label>
                 ) : (
                   <input
                     key={field}
@@ -2273,6 +2371,7 @@ function RowsControl({
                 ),
               )}
             </div>
+            {!rowsLocked && (
             <div className="ain-content-row__actions">
               <IconButton
                 label="Remove row" className="ain-row__del"
@@ -2301,12 +2400,19 @@ function RowsControl({
                 </>
               )}
             </div>
+            )}
           </div>
         ))}
-        <button type="button" className="ain-chip" onClick={addRow}>
-          <PlusIcon />
-          <span className="ain-chip__label">Add {humanize(prop.name).toLowerCase()} row</span>
-        </button>
+        {rowsLocked ? (
+          <p className="ain-field__hint">{ROWS_LOCKED_HINT}</p>
+        ) : canAddRow(value.length, prop.max_rows) ? (
+          <button type="button" className="ain-chip" onClick={addRow}>
+            <PlusIcon />
+            <span className="ain-chip__label">Add {humanize(prop.name).toLowerCase()} row</span>
+          </button>
+        ) : (
+          <p className="ain-field__hint">At most {prop.max_rows} rows.</p>
+        )}
       </div>
     </div>
   );
@@ -2333,6 +2439,7 @@ function PanelsControl({
   blockComponents,
   blockDefs,
   onChange,
+  rowsLocked = false,
   dirty = false,
   revert,
 }: {
@@ -2345,12 +2452,14 @@ function PanelsControl({
   /** Prop-schema lookup for a child component (children are leaf sections). */
   blockDefs: (component: string) => PropDef[];
   onChange: (value: unknown) => void;
+  /** Panels follow the source (symmetric translation): no add/remove. */
+  rowsLocked?: boolean;
   dirty?: boolean;
   revert?: ReactNode;
 }) {
   const setPanel = (panelIdx: number, patch: Partial<Panel>) =>
     onChange(value.map((p, i) => (i === panelIdx ? { ...p, ...patch } : p)));
-  const addPanel = () => onChange([...value, { label: "", open: false, blocks: [] }]);
+  const addPanel = () => onChange([...value, { id: rowUid(), label: "", open: false, blocks: [] }]);
   const removePanel = (panelIdx: number) => onChange(value.filter((_, i) => i !== panelIdx));
 
   // Block mutators operate on one panel's `blocks` list (computed per call so
@@ -2411,12 +2520,14 @@ function PanelsControl({
                   />
                   <span>Open</span>
                 </label>
-                <IconButton
-                  label="Remove panel"
-                  onClick={() => removePanel(panelIdx)}
-                >
-                  <XIcon />
-                </IconButton>
+                {!rowsLocked && (
+                  <IconButton
+                    label="Remove panel"
+                    onClick={() => removePanel(panelIdx)}
+                  >
+                    <XIcon />
+                  </IconButton>
+                )}
               </div>
               <div className="ain-panel__blocks">
                 {blocks.map((block, blockIdx) => (
@@ -2477,10 +2588,14 @@ function PanelsControl({
             </div>
           );
         })}
-        <button type="button" className="ain-chip" onClick={addPanel}>
-          <PlusIcon />
-          <span className="ain-chip__label">Add panel</span>
-        </button>
+        {rowsLocked ? (
+          <p className="ain-field__hint">{ROWS_LOCKED_HINT}</p>
+        ) : (
+          <button type="button" className="ain-chip" onClick={addPanel}>
+            <PlusIcon />
+            <span className="ain-chip__label">Add panel</span>
+          </button>
+        )}
       </div>
     </div>
   );

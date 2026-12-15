@@ -12,6 +12,7 @@ use Drupal\Core\File\FileUrlGeneratorInterface;
 use Drupal\Core\Utility\Token;
 use Drupal\aincient_core\File\ImageUploadValidator;
 use Drupal\file\FileInterface;
+use Drupal\focal_point\FocalPointManagerInterface;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 
 /**
@@ -48,12 +49,15 @@ final class MediaRepository {
     private readonly Token $token,
     private readonly FileUrlGeneratorInterface $fileUrlGenerator,
     private readonly ImageUploadValidator $imageValidator,
+    // Optional: a site (or a kernel test) without focal_point simply has no
+    // focus point to read or write.
+    private readonly ?FocalPointManagerInterface $focalPoint = NULL,
   ) {}
 
   /**
    * Recent image media, newest first, optionally filtered by a name substring.
    *
-   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string}>
+   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}>
    */
   public function search(?string $query = NULL, int $limit = 60): array {
     $storage = $this->entityTypeManager->getStorage('media');
@@ -64,7 +68,10 @@ final class MediaRepository {
       ->range(0, $limit);
     $query = $query !== NULL ? trim($query) : '';
     if ($query !== '') {
-      $q->condition('name', '%' . $query . '%', 'LIKE');
+      // Name or alt text: people search by what the picture shows.
+      $q->condition($q->orConditionGroup()
+        ->condition('name', $query, 'CONTAINS')
+        ->condition($this->sourceFieldName() . '.alt', $query, 'CONTAINS'));
     }
     return $this->shape($q->execute());
   }
@@ -72,7 +79,7 @@ final class MediaRepository {
   /**
    * Resolve a single `media:<id>` token (or bare id) to a row, or NULL.
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string}|null
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}|null
    */
   public function resolveToken(string $token): ?array {
     $ref = $this->embed->parse($token);
@@ -110,7 +117,7 @@ final class MediaRepository {
    * library enforces everywhere else. Returns the new row, or throws on a bad
    * upload (caught + reported by the controller).
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string}
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}
    */
   public function createFromUpload(UploadedFile $upload, ?string $alt = NULL): array {
     $file = $this->saveUploadedImage($upload);
@@ -152,7 +159,7 @@ final class MediaRepository {
    *   MADE title and a MADE alt can differ — Law 11). Falls back to $alt, then the
    *   filename, when NULL/blank.
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string}
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}
    */
   public function createFromBytes(string $binary, string $filename, ?string $alt = NULL, ?string $name = NULL): array {
     if ($binary === '') {
@@ -204,7 +211,60 @@ final class MediaRepository {
       'width' => (int) ($field->width ?? 0),
       'height' => (int) ($field->height ?? 0),
       'status' => $media->isPublished() ? 'published' : 'unpublished',
+      'focal' => $file instanceof FileInterface
+        ? $this->focal($file, (int) ($field->width ?? 0), (int) ($field->height ?? 0))
+        : NULL,
     ];
+  }
+
+  /**
+   * The image's focus point in percent of its size (50/50 = the centre).
+   *
+   * Every cropped rendition (Rift's focal_point_scale_and_crop styles) keeps
+   * this point in frame. NULL only when focal_point is off or the image has no
+   * dimensions.
+   *
+   * @return array{x:int, y:int}|null
+   */
+  private function focal(FileInterface $file, int $width, int $height): ?array {
+    if ($this->focalPoint === NULL || $width <= 0 || $height <= 0) {
+      return NULL;
+    }
+    $crop = $this->focalPoint->getCropEntity($file, 'focal_point');
+    if ($crop->isNew()) {
+      return ['x' => 50, 'y' => 50];
+    }
+    $position = $crop->position();
+    return $this->focalPoint->absoluteToRelative($position['x'], $position['y'], $width, $height);
+  }
+
+  /**
+   * Sets the image's focus point (x/y in 0–100); NULL resets it to the centre.
+   *
+   * Saving the crop entity flushes that file's image-style derivatives (crop
+   * module), so every cropped rendition is redrawn around the new point.
+   */
+  private function setFocal(\Drupal\media\MediaInterface $media, ?array $focal): void {
+    if ($this->focalPoint === NULL) {
+      throw new \RuntimeException('Focus points are not available on this site.');
+    }
+    $field = $media->get($this->sourceFieldName());
+    $file = $field->entity;
+    $width = (int) ($field->width ?? 0);
+    $height = (int) ($field->height ?? 0);
+    if (!$file instanceof FileInterface || $width <= 0 || $height <= 0) {
+      throw new \RuntimeException('This image has no dimensions to place a focus point on.');
+    }
+    // NULL = back to the centre: focal_point gives every image a 50/50 point on
+    // save, so "no point" is the centre, never an absent crop.
+    $focal ??= ['x' => 50, 'y' => 50];
+    $x = $focal['x'] ?? NULL;
+    $y = $focal['y'] ?? NULL;
+    if (!is_numeric($x) || !is_numeric($y) || $x < 0 || $x > 100 || $y < 0 || $y > 100) {
+      throw new \RuntimeException('A focus point needs x and y between 0 and 100.');
+    }
+    $crop = $this->focalPoint->getCropEntity($file, 'focal_point');
+    $this->focalPoint->saveCropEntity((float) $x, (float) $y, $width, $height, $crop);
   }
 
   /**
@@ -243,7 +303,7 @@ final class MediaRepository {
   }
 
   /**
-   * Update an image-media item's editable metadata (name and/or alt text).
+   * Update an image-media item's editable metadata (name, alt text, focus point).
    *
    * The write behind the media studio's non-AI editor rail. Only the keys present
    * in $fields are touched (a `name`-only save leaves alt alone, and vice-versa),
@@ -251,9 +311,10 @@ final class MediaRepository {
    * row; throws on an unknown id / wrong bundle / empty name (caught + reported by
    * the controller).
    *
-   * @param array{name?:string, alt?:string} $fields
+   * @param array{name?:string, alt?:string, focal?:array{x:int|float, y:int|float}|null} $fields
+   *   `focal` in percent of the image; NULL resets it to the centre.
    *
-   * @return array{id:string, token:string, name:string, thumb:string, alt:string, preview:string, mime:string, width:int, height:int, status:string}
+   * @return array{id:string, token:string, name:string, thumb:string, alt:string, preview:string, mime:string, width:int, height:int, status:string, focal:array{x:int, y:int}|null}
    */
   public function updateMetadata(string|int $id, array $fields): array {
     $media = $this->loadImage($id);
@@ -269,6 +330,9 @@ final class MediaRepository {
       if ($field->target_id) {
         $field->alt = trim((string) $fields['alt']);
       }
+    }
+    if (array_key_exists('focal', $fields)) {
+      $this->setFocal($media, is_array($fields['focal']) ? $fields['focal'] : NULL);
     }
     $media->save();
     return $this->detail($id) ?? throw new \RuntimeException('The media item could not be read back.');
@@ -435,7 +499,7 @@ final class MediaRepository {
    *
    * @param array<int|string> $ids
    *
-   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string}>
+   * @return array<int, array{id:string, token:string, name:string, thumb:string, alt:string, width:int, height:int}>
    */
   private function shape(array $ids): array {
     $rows = [];
@@ -452,6 +516,8 @@ final class MediaRepository {
         'name' => (string) $media->label(),
         'thumb' => $thumb,
         'alt' => $this->embed->alt($token) ?? '',
+        'width' => (int) ($media->get($this->sourceFieldName())->width ?? 0),
+        'height' => (int) ($media->get($this->sourceFieldName())->height ?? 0),
       ];
     }
     return $rows;

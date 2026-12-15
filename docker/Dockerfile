@@ -148,7 +148,7 @@ RUN find /app /split -exec touch -h -t 202401010000 {} +
 #   public, multi-arch and cosign-signed, then rewrites this line.
 #
 # The digest is the authority; the date tag is for humans. Never pin a tag alone.
-FROM ghcr.io/aincient-labs/atelier-base:2026-12-05.6@sha256:8a14128d40343614fd286d8b2d033f99f709f354245867b54f1b4821b0f64fd8 AS runtime
+FROM ghcr.io/aincient-labs/atelier-base:2026-12-11.10@sha256:26aabf9deb6f1a5b1a752eef657513fbca566d402d1068821106ec3e9d3020b4 AS runtime
 
 # Defence against a wrong pin: the base proves all of this when it is built, so
 # here it is a cheap re-check that writes no file (an empty layer). PHP floor =
@@ -185,6 +185,10 @@ WORKDIR /opt/drupal
 # Drupal. No symlink = Live. The DDEV nginx config mirrors this rule; keep both
 # in step. Live is "no symlink", never "symlink to the docroot" — a
 # file-exists rule aimed at the docroot would serve settings.php.
+# Maintenance (DECISIONS 0562): while entrypoint.sh holds /run/atelier/maintenance
+# (the database belongs to another version), every request that is not the frozen
+# snapshot or an existing non-PHP file in the docroot gets 503 + the static page
+# docker/maintenance.html; no PHP runs. Nothing in the DDEV nginx config mirrors it.
 RUN printf '%s\n' \
       '<VirtualHost *:80>' \
       '  DocumentRoot /opt/drupal/web' \
@@ -216,15 +220,52 @@ RUN printf '%s\n' \
       '  RewriteRule ^/(.+)$ /opt/drupal/private/frozen/current/$1 [L,E=ATELIER_FROZEN:1]' \
       '  Header set X-Atelier-Served frozen env=ATELIER_FROZEN' \
       '  Header set Cache-Control "public, max-age=300, stale-while-revalidate=86400" env=ATELIER_FROZEN' \
+      '  Alias /__atelier/maintenance.html /usr/local/share/atelier/maintenance.html' \
+      '  <Directory /usr/local/share/atelier>' \
+      '    AllowOverride None' \
+      '    Require all granted' \
+      '  </Directory>' \
+      '  ErrorDocument 503 /__atelier/maintenance.html' \
+      '  RewriteCond /run/atelier/maintenance -f' \
+      '  RewriteCond %{REQUEST_URI} !=/__atelier/maintenance.html' \
+      '  RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f [OR]' \
+      '  RewriteCond %{REQUEST_URI} \.ph(p[0-9]?|tml|ar)$ [NC]' \
+      '  RewriteRule ^ - [R=503,L]' \
+      '  Header always set Retry-After "120" "expr=-f '"'"'/run/atelier/maintenance'"'"' && %{REQUEST_STATUS} == 503"' \
+      '  Header always set Cache-Control "no-store" "expr=-f '"'"'/run/atelier/maintenance'"'"' && %{REQUEST_STATUS} == 503"' \
       '</VirtualHost>' \
       > /etc/apache2/sites-available/000-default.conf \
     && printf 'ServerName localhost\n' > /etc/apache2/conf-available/servername.conf \
-    && a2enconf servername
+    && a2enconf servername \
+    && apache2ctl -t
 
 # Apache 2.4 defaults Timeout to 60s, which would sever a long console/AI request
 # before PHP's 600s budget (and the 540s flow loop) elapses. Match the PHP budget.
 RUN printf 'Timeout 600\n' > /etc/apache2/conf-available/aincient-timeout.conf \
     && a2enconf aincient-timeout
+
+# Bound the mod_php worker pool. Debian's prefork defaults allow 150 workers,
+# each holding a full Drupal heap (20-80 MiB measured, memory_limit 512M), so a
+# burst could ask for many GB and get the app OOM-killed on the 4 GB Docker the
+# docs recommend (shared with PostgreSQL). 16 workers caps PHP near 1 GB; extra
+# requests wait in Apache's listen queue instead of forking — a slower page, not
+# a dead container. Anonymous traffic on a frozen site never reaches Apache (the
+# edge serves the snapshot), so 16 covers the console, logged-in editors and
+# Live-mode pages; a long console turn holds one worker for up to 600s.
+# MaxConnectionsPerChild recycles a worker after 1000 connections (the edge
+# opens one per request), returning any heap growth; OPcache is shared memory,
+# so a fresh child starts warm. Keep mpm_prefork: mod_php is not thread-safe.
+RUN printf '%s\n' \
+      '<IfModule mpm_prefork_module>' \
+      '  StartServers 2' \
+      '  MinSpareServers 2' \
+      '  MaxSpareServers 4' \
+      '  ServerLimit 16' \
+      '  MaxRequestWorkers 16' \
+      '  MaxConnectionsPerChild 1000' \
+      '</IfModule>' \
+      > /etc/apache2/conf-available/aincient-workers.conf \
+    && a2enconf aincient-workers
 
 # Core's web/.htaccess wraps its static-asset ExpiresDefault (1 year; Off for
 # .php) in <IfModule mod_expires.c> — inert unless the module is on, so static
@@ -240,6 +281,17 @@ RUN a2enmod expires \
       '</LocationMatch>' \
       > /etc/apache2/conf-available/aincient-cache.conf \
     && a2enconf aincient-cache
+
+# The web installer never runs here: converge.sh installs with drush, so
+# /core/install.php is only ever a probe (it answers with the Drupal version
+# and, on a broken settings.php, would offer to install over the site). Deny it
+# at Apache, before any PHP runs; drush is unaffected.
+RUN printf '%s\n' \
+      '<LocationMatch "^/core/install\.php">' \
+      '  Require all denied' \
+      '</LocationMatch>' \
+      > /etc/apache2/conf-available/aincient-no-installer.conf \
+    && a2enconf aincient-no-installer
 
 # Debian's apache2 and cli php.ini are already production-based (display_errors
 # Off). Our overrides are mods-available snippets enabled for BOTH SAPIs, so
@@ -277,6 +329,7 @@ RUN printf '%s\n' \
 # shouldn't re-digest them) but above the dependency tiers, since these three
 # scripts changed in only 3 of 49 deploys.
 COPY docker/converge.sh docker/healthcheck.sh docker/entrypoint.sh /usr/local/bin/
+COPY docker/maintenance.html /usr/local/share/atelier/maintenance.html
 RUN chmod +x /usr/local/bin/converge.sh /usr/local/bin/healthcheck.sh /usr/local/bin/entrypoint.sh
 
 # The upgrade floor — the oldest site version this image's converge will migrate.
@@ -435,6 +488,22 @@ LABEL dev.atelier.upgrade.min-from="${ATELIER_UPGRADE_FLOOR}"
 # "ships nothing". See plans/channel-hardening.md.
 ARG ATELIER_EXTENSIONS=
 LABEL dev.atelier.extensions="${ATELIER_EXTENSIONS}"
+
+# The BUILT-IN component short names this image ships — the third thing the
+# manager reads before pulling (D-05). When a release adds a built-in whose
+# short name equals a pack component's on a site, nothing breaks (the new
+# built-in lands hidden, the owner's pair choice stands), but the owner should
+# hear about it BEFORE the update, with a pointer to Site → Components →
+# Same-name components. The manager diffs this label against the site's
+# components (`drush atelier:components`) and warns; it never blocks.
+#
+# Format: comma-separated, sorted, no spaces, the machine name of every SDC of
+# the atelier module (one per web/modules/custom/atelier/components/*/*.component.yml),
+# e.g. "accordion,article-header,banner,…,team,testimonials". Stamped by the
+# release workflow from the smoke-validated image, like the extensions. Empty on
+# a local build or an older image → "unknown", never "ships no components".
+ARG ATELIER_COMPONENTS=
+LABEL dev.atelier.components="${ATELIER_COMPONENTS}"
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
   CMD /usr/local/bin/healthcheck.sh || exit 1

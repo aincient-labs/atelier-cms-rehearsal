@@ -7,6 +7,7 @@ namespace Drupal\aincient_studio_content\Controller;
 use Aincient\PageModel\Catalog\ComponentCatalogInterface;
 use Aincient\PageModel\Catalog\EffectiveCatalog;
 use Aincient\PageModel\ComponentCatalog;
+use Drupal\aincient_core\EventSubscriber\BodyEntityIdSubscriber;
 use Drupal\aincient_pages\ComponentMixException;
 use Drupal\aincient_pages\Controller\PageSpikeController;
 use Drupal\aincient_pages\EditLock;
@@ -115,7 +116,9 @@ final class PageController implements ContainerInjectionInterface {
   private function previewKeepSet(mixed $data, ?string $langcode): array {
     $doc = is_array($data) && is_array($data['doc'] ?? NULL) ? $data['doc'] : [];
     $id = $doc['id'] ?? NULL;
-    if ((!is_string($id) && !is_int($id)) || !ctype_digit((string) $id)) {
+    // A digit string past int4 used to reach loadHead() and 500 on PostgreSQL
+    // (contract suite); the same range rule as a body's node_id (KI-1).
+    if ((!is_string($id) && !is_int($id)) || !ctype_digit((string) $id) || !BodyEntityIdSubscriber::valid($id)) {
       return [];
     }
     $head = ($doc['kind'] ?? 'page') === 'block'
@@ -542,12 +545,49 @@ final class PageController implements ContainerInjectionInterface {
         // editor and do NOT also set `shape` (they're mutually exclusive).
         $entry['panels'] = TRUE;
       }
+      elseif (is_array($def['studio_enums'][$prop] ?? NULL)) {
+        // The studio's own choices (0567) where the agent hint is prompt-only.
+        $entry['enum'] = array_values(array_map('strval', $def['studio_enums'][$prop]));
+      }
       elseif (str_contains($hint, '|')) {
-        $entry['enum'] = explode('|', $hint);
+        // `omit` in a hint tells the chat to leave the prop out; it is never
+        // a value, so the studio never offers it.
+        $entry['enum'] = array_values(array_diff(explode('|', $hint), ['omit']));
       }
       elseif (str_starts_with($hint, '[')) {
+        // Row metadata (slides, 0567): fields only the studio edits (the chat
+        // writes content only, D-06), a row cap, new-row defaults and
+        // per-field choices.
+        $rowMeta = is_array($def['rows'][$prop] ?? NULL) ? $def['rows'][$prop] : [];
+        $extra = array_values(array_filter(array_map('strval', (array) ($rowMeta['studio_fields'] ?? []))));
+        if ($extra !== [] && preg_match('/^\[\{([^}]*)\}\]$/', $hint, $m)) {
+          $hint = '[{' . implode(',', array_unique(array_merge(array_map('trim', explode(',', $m[1])), $extra))) . '}]';
+        }
+        if ((int) ($rowMeta['max'] ?? 0) > 0) {
+          $entry['max_rows'] = (int) $rowMeta['max'];
+        }
+        if (is_array($rowMeta['defaults'] ?? NULL) && $rowMeta['defaults'] !== []) {
+          $entry['row_defaults'] = $rowMeta['defaults'];
+        }
+        if (is_array($rowMeta['enums'] ?? NULL) && $rowMeta['enums'] !== []) {
+          $entry['enum_fields'] = array_map(static fn($values): array => array_values(array_map('strval', (array) $values)), $rowMeta['enums']);
+        }
         // A repeatable row shape, e.g. "[{value,label}]".
         $entry['shape'] = $hint;
+        // Typed row fields (atelier-cms#47): a list → one-per-line textarea,
+        // a boolean → checkbox, instead of a text box that stores a string.
+        $fields = preg_match('/^\[\{([^}]*)\}\]$/', $hint, $m) ? array_map('trim', explode(',', $m[1])) : [];
+        if ($list = array_values(array_intersect($fields, ComponentCatalog::ROW_LIST_FIELDS))) {
+          $entry['list_fields'] = $list;
+        }
+        if ($bool = array_values(array_intersect($fields, ComponentCatalog::ROW_BOOLEAN_FIELDS))) {
+          $entry['boolean_fields'] = $bool;
+        }
+      }
+      // A prop only some variants show (D-04: the Centered hero has no image).
+      $only = $def['variant_props'][$prop] ?? NULL;
+      if (is_array($only) && $only !== []) {
+        $entry['variants'] = array_values(array_map('strval', $only));
       }
       $props[] = $entry;
     }
