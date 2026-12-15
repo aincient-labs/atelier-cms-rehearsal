@@ -4,7 +4,7 @@ services:
   # the page and block stores so moderation lives in one place.
   aincient_pages.moderation:
     class: Drupal\aincient_pages\NodeModeration
-    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user']
+    arguments: ['@content_moderation.moderation_information', '@content_moderation.state_transition_validation', '@entity_type.manager', '@current_user', '@database']
   # The single-writer editor lock (one live editor per node+language) — the
   # concurrency control content_moderation lacks. DB-backed fencing token; every
   # studio DB write is gated on it in PageController. See EditLock.
@@ -45,6 +45,11 @@ services:
   aincient_pages.usage_index:
     class: Drupal\aincient_pages\UsageIndex
     arguments: ['@entity_type.manager', '@database', '@entity_field.manager']
+  # Swap-all for a same-name pair (D-07): count, preview, apply — each page
+  # through PageStore::switchPage (one new revision, slot ids kept).
+  aincient_pages.component_swap:
+    class: Drupal\aincient_pages\ComponentSwap
+    arguments: ['@entity_type.manager', '@database', '@aincient_pages.store', '@aincient_pages.moderation', '@aincient_pages.edit_lock', '@aincient_pages.catalog', '@plugin.manager.sdc', '@logger.channel.aincient_pages']
   aincient_pages.kind_check:
     class: Drupal\aincient_pages\Catalog\KindCheck
     arguments: ['@entity_type.manager', '@aincient_pages.catalog']
@@ -99,7 +104,7 @@ services:
     arguments: ['@entity_type.manager', '@file_url_generator', '@entity.repository', '@?plugin.manager.rift_picture_view_modes', '@config.factory', '@aincient_pages.language_aware_href']
   aincient_pages.media:
     class: Drupal\aincient_pages\MediaRepository
-    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator']
+    arguments: ['@entity_type.manager', '@aincient_pages.embed_resolver', '@file_system', '@token', '@file_url_generator', '@aincient_core.image_upload_validator', '@?focal_point.manager']
   # Where an image token is still placed; guards Discard (DECISIONS 0512).
   aincient_pages.media_usage:
     class: Drupal\aincient_pages\MediaUsage
@@ -159,7 +164,7 @@ services:
     arguments: ['@entity_type.manager']
   aincient_pages.chrome:
     class: Drupal\aincient_pages\SiteChrome
-    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match']
+    arguments: ['@menu.link_tree', '@aincient_pages.brand', '@aincient_pages.site_identity', '@aincient_pages.chrome_repository', '@language_manager', '@config.factory', '@entity_type.manager', '@current_route_match', '@?aincient_pages.site_structure', '@aincient_pages.color_contrast']
   # The metatag tag set for one rendered page. The chrome-less shell builds its
   # own <head>, so it resolves tags here — including the front-page defaults
   # metatag only applies from its own page pipeline (issue #29).
@@ -268,3 +273,22 @@ services:
   aincient_pages.component_id_rewrite:
     class: Drupal\aincient_pages\Update\ComponentIdRewrite
     arguments: ['@database', '@aincient_pages.catalog', '@plugin.manager.sdc', '@config.factory', '@entity_type.manager', '@logger.channel.aincient_pages']
+  # The site structure (DECISIONS 0556): one hidden `structure` menu link per
+  # page, per-language segments, and the address rule behind [node:ain-address].
+  # The pathauto/path_alias services are OPTIONAL (@?) so kernel tests without
+  # them, and a site that dropped pathauto, still build the container.
+  aincient_pages.redirects:
+    class: Drupal\aincient_pages\Redirects
+    arguments: ['@entity_type.manager', '@database', '@language_manager', '@config.factory', '@?path_alias.manager', '@datetime.time']
+  aincient_pages.missing_address_subscriber:
+    class: Drupal\aincient_pages\EventSubscriber\MissingAddressSubscriber
+    arguments: ['@aincient_pages.redirects', '@language_manager']
+    tags:
+      - { name: event_subscriber }
+  # One page reference, whatever its spelling (0563 m5).
+  aincient_pages.page_ref:
+    class: Drupal\aincient_pages\PageRef
+    arguments: ['@entity_type.manager', '@?path_alias.manager', '@?path_alias.repository', '@language_manager']
+  aincient_pages.site_structure:
+    class: Drupal\aincient_pages\SiteStructure
+    arguments: ['@entity_type.manager', '@state', '@?pathauto.generator', '@?pathauto.alias_cleaner', '@?pathauto.alias_uniquifier', '@?path_alias.repository']

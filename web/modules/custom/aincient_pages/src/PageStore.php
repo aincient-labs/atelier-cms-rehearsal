@@ -11,6 +11,7 @@ use Aincient\PageModel\Catalog\PageComponents;
 use Aincient\PageModel\ComponentCatalog;
 use Aincient\PageModel\ComponentId;
 use Aincient\PageModel\PageSchemaCodec;
+use Aincient\PageModel\RowIdentity;
 use Drupal\Component\Uuid\UuidInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Entity\ContentEntityInterface;
@@ -68,6 +69,56 @@ final class PageStore {
    * `field_metatag` on Publish. Kept language-side content (translatable field),
    * so a translation carries its own description/OG copy.
    */
+  /**
+   * The image fit values (0552). Absent means crop.
+   */
+  public const FITS = ['crop', 'whole'];
+
+  /**
+   * The logo sizes (0552). Absent means medium.
+   */
+  public const SIZES = ['small', 'medium', 'large'];
+
+  /**
+   * The Slides section's band heights (C-02); absent = medium.
+   */
+  public const HEIGHTS = ['medium', 'tall', 'full'];
+
+  /**
+   * Bound a component's repeatable rows by its `rows` metadata (0567).
+   *
+   * `max` cuts the list to that many rows; `enums.<field>` keeps a row field
+   * only when it holds one of the listed non-empty values. Components that
+   * declare neither pass through untouched.
+   *
+   * @param array<string, mixed> $props
+   * @param array<string, mixed> $rows
+   *
+   * @return array<string, mixed>
+   */
+  public static function clampRows(array $props, array $rows): array {
+    foreach ($rows as $prop => $map) {
+      if (!is_array($map) || !is_array($props[$prop] ?? NULL)) {
+        continue;
+      }
+      $list = array_values(array_filter($props[$prop], 'is_array'));
+      $max = (int) ($map['max'] ?? 0);
+      if ($max > 0) {
+        $list = array_slice($list, 0, $max);
+      }
+      foreach (is_array($map['enums'] ?? NULL) ? $map['enums'] : [] as $field => $allowed) {
+        $allowed = array_values(array_filter(array_map('strval', (array) $allowed), static fn(string $v): bool => $v !== ''));
+        foreach ($list as $i => $row) {
+          if (array_key_exists($field, $row) && !in_array($row[$field], $allowed, TRUE)) {
+            unset($list[$i][$field]);
+          }
+        }
+      }
+      $props[$prop] = $list;
+    }
+    return $props;
+  }
+
   public const META_KEYS = ['description', 'canonical_url', 'og_title', 'og_description', 'og_image'];
 
   /**
@@ -220,7 +271,9 @@ final class PageStore {
       $out['sections'][] = [
         'id' => $this->slotId($section['id'] ?? NULL, $used),
         'component' => $name,
-        'props' => $props,
+        // Every repeatable row carries a stable id (0568): kept when valid and
+        // unique, minted when missing, so edits and translations address a row.
+        'props' => RowIdentity::mint($props),
       ];
     }
     return $out;
@@ -254,7 +307,22 @@ final class PageStore {
    * @return array<string, array{component: string, variant?: string, tone?: string}>
    */
   public function keepSetOf(ContentEntityInterface $entity): array {
-    return self::keepSet($this->storedStructure($entity));
+    return $this->storedKeepSet($entity);
+  }
+
+  /**
+   * The keep set of a stored page or block: slots from the structure layer,
+   * plus each container's child-block fingerprints, which live in the content
+   * layer (the structure layer holds no panels).
+   */
+  private function storedKeepSet(ContentEntityInterface $entity): array {
+    $keep = self::keepSet($this->storedStructure($entity));
+    foreach (self::keepSet($this->resolve($entity)) as $id => $slot) {
+      if (isset($slot['blocks'], $keep[$id])) {
+        $keep[$id]['blocks'] = $slot['blocks'];
+      }
+    }
+    return $keep;
   }
 
   /**
@@ -262,7 +330,7 @@ final class PageStore {
    * keeps when the catalog has since narrowed. Carries the component plus the
    * stored variant + tone (a kept slot keeps those too).
    *
-   * @return array<string, array{component: string, variant?: string, tone?: string}>
+   * @return array<string, array{component: string, variant?: string, tone?: string, blocks?: list<string>}>
    */
   public static function keepSet(array $schema): array {
     $keep = [];
@@ -278,9 +346,31 @@ final class PageStore {
           $slot[$key] = $props[$key];
         }
       }
+      // A container's child blocks have no slot id of their own: they are
+      // known by their fingerprint, so a save can tell a stored child from one
+      // just added (image fit default, 0552 D7).
+      if (is_array($props['panels'] ?? NULL)) {
+        $slot['blocks'] = [];
+        foreach ($props['panels'] as $panel) {
+          foreach (is_array($panel['blocks'] ?? NULL) ? $panel['blocks'] : [] as $block) {
+            if (is_array($block)) {
+              $slot['blocks'][] = self::blockFingerprint($block);
+            }
+          }
+        }
+      }
       $keep[$section['id']] = $slot;
     }
     return $keep;
+  }
+
+  /**
+   * A child block's identity inside a container: its component and image.
+   */
+  private static function blockFingerprint(array $block): string {
+    $props = is_array($block['props'] ?? NULL) ? $block['props'] : [];
+    $image = $props['image'] ?? '';
+    return (string) ($block['component'] ?? '') . '|' . (is_string($image) ? $image : '');
   }
 
   /**
@@ -318,7 +408,10 @@ final class PageStore {
    * prop). Driven entirely by the compiled {@see EffectiveCatalog} so the
    * clamp and the SDC schemas stay in lock-step as the palette grows.
    */
-  private function clampProps(EffectiveCatalog $catalog, string $name, mixed $props, bool $nested = FALSE, ?array $kept = NULL): array {
+  private function clampProps(EffectiveCatalog $catalog, string $name, mixed $props, bool $nested = FALSE, ?array $kept = NULL, ?bool $fresh = NULL): array {
+    // A new placement (no stored slot with this id and component) — or, for a
+    // child block, one its container did not hold before.
+    $fresh ??= $kept === NULL;
     $props = is_array($props) ? $props : [];
     // anchor: the universal in-page link target (`#<slug>`), accepted on every
     // TOP-LEVEL placeable and rendered as the slot wrapper's id — so it is not
@@ -425,6 +518,9 @@ final class PageStore {
         $props[$flag] = filter_var($props[$flag], FILTER_VALIDATE_BOOLEAN);
       }
     }
+    // Typed row fields (pricing tiers: `features` list, `featured` bool),
+    // atelier-cms#47 — also repairs rows a studio text box saved as strings.
+    $props = ComponentCatalog::normalizeRows($props);
     // accordion: the first heterogeneous container.
     if ($name === 'accordion') {
       // Validate each panel's child blocks against the bounded child allow-list
@@ -447,12 +543,13 @@ final class PageStore {
             if (!in_array($child, ComponentCatalog::ACCORDION_BLOCKS, TRUE)) {
               continue;
             }
+            $childFresh = $kept === NULL || !in_array(self::blockFingerprint($block), $kept['blocks'] ?? [], TRUE);
             $blocks[] = [
               'component' => $child,
-              'props' => $this->clampProps($catalog, $child, $block['props'] ?? NULL, TRUE),
+              'props' => $this->clampProps($catalog, $child, $block['props'] ?? NULL, TRUE, NULL, $childFresh),
             ];
           }
-          $clean[] = [
+          $clean[] = (RowIdentity::idOf($panel) !== NULL ? ['id' => RowIdentity::idOf($panel)] : []) + [
             'label' => (string) ($panel['label'] ?? ''),
             'open' => !empty($panel['open']),
             'blocks' => $blocks,
@@ -467,6 +564,31 @@ final class PageStore {
     // WHY a prop was dropped; here we just keep the persisted schema clean.
     $declared = $catalog->placeable($name)['props'] ?? NULL;
     $props = $declared === NULL ? $props : array_intersect_key($props, $declared);
+    // fit (image, content, gallery — 0552): crop | whole. Absent = crop, so a
+    // stored section never changes; an unknown value is dropped. A NEW
+    // placement is saved whole (D7): filled here, never by the model.
+    if (isset($declared['fit'])) {
+      if (isset($props['fit']) && !in_array($props['fit'], self::FITS, TRUE)) {
+        unset($props['fit']);
+      }
+      if (!isset($props['fit']) && $fresh) {
+        $props['fit'] = 'whole';
+      }
+    }
+    // Repeatable rows with a declared bound (slides — 0567): at most `max` rows,
+    // and a row field with an `enums` list keeps only a listed value (an
+    // unknown or empty one is dropped, so absent means "work it out").
+    $props = self::clampRows($props, $catalog->placeable($name)['rows'] ?? []);
+    // height (slides — C-02): medium | tall | full; absent = medium. An unknown
+    // value is dropped so it can never trip the SDC enum.
+    if (isset($declared['height'], $props['height']) && !in_array($props['height'], self::HEIGHTS, TRUE)) {
+      unset($props['height']);
+    }
+    // size (logos — 0552): small | medium | large; absent = medium. An unknown
+    // value is dropped so it can never trip the SDC enum.
+    if (isset($declared['size'], $props['size']) && !in_array($props['size'], self::SIZES, TRUE)) {
+      unset($props['size']);
+    }
     if ($anchor !== NULL) {
       $props['anchor'] = $anchor;
     }
@@ -612,11 +734,13 @@ final class PageStore {
    *                     component?}                   converts the section IN PLACE, same id.
    *   - remove_section {id|index}                    drop a section
    *   - reorder        {order: [id|int,…]}           permutation of all slots
-   *   - switch_components {}                         0539: convert every section
+   *   - switch_components {name?}                    0539: convert every section
    *                                                   holding the older one of a
    *                                                   same-name pair, in place.
    *                                                   add/update_section are
-   *                                                   refused until it ran.
+   *                                                   refused until it ran. name
+   *                                                   = only that short name
+   *                                                   (swap-all, D-07).
    *
    * The section ops target the landing section list; set_content targets the blog
    * body. The two regimes never mix: an op belonging to the other regime is
@@ -679,6 +803,9 @@ final class PageStore {
 
     $rejected = [];
     foreach ($ops as $i => $op) {
+      // Structured detail for the owner-facing card, set only by the
+      // switch-first refusal below (the agent-facing reason text is unchanged).
+      $detail = [];
       // Per op: a set_meta {type} earlier in this batch (an unborn draft) may
       // have changed the kind, and with it what a short name means (0539).
       $components = $this->components((string) $work['type']);
@@ -691,11 +818,15 @@ final class PageStore {
         // the older one of a same-name pair, nothing may place or change a
         // component until the owner has agreed to switch them all.
         if (in_array($type, ['add_section', 'update_section'], TRUE) && ($outdated = $components->outdated($work['sections'])) !== []) {
+          $detail = ['code' => 'switch_first', 'pairs' => $this->switchFirstPairs($outdated, $work['sections'])];
           throw new \InvalidArgumentException($this->switchFirst($outdated, $work['sections']));
         }
         switch ($type) {
           case 'switch_components':
-            $work['sections'] = $this->switchComponents($components, $work['sections']);
+            // `name` (optional) narrows the switch to one short name — the
+            // Components studio's swap-all switches one pair at a time (D-07).
+            $only = is_string($op['name'] ?? NULL) && $op['name'] !== '' ? $op['name'] : NULL;
+            $work['sections'] = $this->switchComponents($components, $work['sections'], $only);
             break;
 
           case 'set_meta':
@@ -824,10 +955,20 @@ final class PageStore {
                 throw new \InvalidArgumentException('add_section "replaces" must be a section id');
               }
               $at = $this->resolveIndex(['id' => $replaces], $work['sections']);
+              $props = self::opProps($op, 'add_section');
+              // Rows keep their ids too (0568): a row list of the same name
+              // takes the replaced rows' ids where it matches them, so their
+              // translations stay on them.
+              $old = $work['sections'][$at]['props'] ?? [];
+              foreach ($props as $prop => $rows) {
+                if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($old[$prop] ?? NULL)) {
+                  $props[$prop] = RowIdentity::adoptIds($old[$prop], $rows);
+                }
+              }
               $work['sections'][$at] = [
                 'id' => $work['sections'][$at]['id'],
                 'component' => $name,
-                'props' => self::opProps($op, 'add_section'),
+                'props' => $props,
               ];
               break;
             }
@@ -871,6 +1012,13 @@ final class PageStore {
               if ($v === NULL) {
                 unset($merged[$k]);
               }
+              elseif (RowIdentity::isRowList($v) && RowIdentity::isRowList($merged[$k] ?? NULL)) {
+                // A row list merges per row (0568): the sent list decides which
+                // rows exist and their order; a row matching a stored one (id,
+                // then a unique picture, then position) keeps every field the
+                // edit didn't send — the studio-only fields the chat can't see.
+                $merged[$k] = RowIdentity::mergeRows($merged[$k], $v);
+              }
               else {
                 $merged[$k] = $v;
               }
@@ -907,7 +1055,7 @@ final class PageStore {
         }
       }
       catch (\InvalidArgumentException $e) {
-        $rejected[] = ['op' => $type !== '' ? $type : (string) $i, 'reason' => $e->getMessage()];
+        $rejected[] = ['op' => $type !== '' ? $type : (string) $i, 'reason' => $e->getMessage()] + $detail;
       }
     }
 
@@ -934,6 +1082,27 @@ final class PageStore {
       'this page still uses an older version of %s, and the site now offers a newer one under the same name. A page can use only one of them, so nothing can be added or changed until they are switched. Ask the owner whether to switch them; if they agree, send {"op":"switch_components"} first (it converts every such section in place and keeps its id), then your edit. Do not remove and re-add sections instead.',
       implode(', ', $parts),
     );
+  }
+
+  /**
+   * The same facts {@see switchFirst()} words for the agent, as data for the
+   * owner-facing card: per short name, how many sections and what the switch
+   * drops.
+   *
+   * @param list<array{id: string, from: string, to: string, name: string}> $outdated
+   *
+   * @return list<array{name: string, count: int, drops: string[]}>
+   */
+  private function switchFirstPairs(array $outdated, array $sections): array {
+    $byName = [];
+    foreach ($outdated as $row) {
+      $byName[$row['name']][] = $row;
+    }
+    $pairs = [];
+    foreach ($byName as $name => $rows) {
+      $pairs[] = ['name' => (string) $name, 'count' => count($rows), 'drops' => $this->switchDrops($rows, $sections)];
+    }
+    return $pairs;
   }
 
   /**
@@ -964,8 +1133,12 @@ final class PageStore {
    * its name, in place: same id, same position, props carried over and
    * clamped to the new component by validate() (0539).
    */
-  private function switchComponents(PageComponents $components, array $sections): array {
-    $ids = array_column($components->outdated($sections), 'to', 'id');
+  private function switchComponents(PageComponents $components, array $sections, ?string $only = NULL): array {
+    $outdated = $components->outdated($sections);
+    if ($only !== NULL) {
+      $outdated = array_filter($outdated, static fn(array $row): bool => $row['name'] === $only);
+    }
+    $ids = array_column($outdated, 'to', 'id');
     if ($ids === []) {
       throw new \InvalidArgumentException('nothing to switch — every section already uses the component this page offers under its name.');
     }
@@ -980,6 +1153,211 @@ final class PageStore {
     }
     unset($section);
     return $sections;
+  }
+
+  /**
+   * What swap-all would do to one schema (D-07 preview): each section holding
+   * the other member of the pair named $name, with the props the switch drops
+   * (as {@see switchFirst()} names them to the agent), plus the switched
+   * schema clamped exactly as the save will clamp it — NULL when the schema
+   * holds nothing to switch. Pure: nothing is written.
+   *
+   * @return array{sections: list<array{id: string, from: string, to: string, name: string, dropped: list<string>}>, schema: ?array}
+   */
+  public function switchPlan(array $schema, string $name): array {
+    $sections = is_array($schema['sections'] ?? NULL) ? $schema['sections'] : [];
+    $rows = array_values(array_filter(
+      $this->components($this->clampKind($schema['type'] ?? ''))->outdated($sections),
+      static fn(array $row): bool => $row['name'] === $name,
+    ));
+    if ($rows === []) {
+      return ['sections' => [], 'schema' => NULL];
+    }
+    $plan = [];
+    foreach ($rows as $row) {
+      $plan[] = $row + ['dropped' => $this->switchDrops([$row], $sections)];
+    }
+    $result = $this->applyOps($schema, [['op' => 'switch_components', 'name' => $name]], TRUE);
+    return ['sections' => $plan, 'schema' => $result['rejected'] === [] ? $result['schema'] : NULL];
+  }
+
+  /**
+   * Swap-all's write for ONE page (D-07, plan B S3): the in-chat switch —
+   * `switch_components` narrowed to $name — applied to the page's editable
+   * head and saved through {@see writeSchema()} as ONE new revision that
+   * keeps the head's moderation state (a draft stays a draft; a published
+   * head gets a published revision). Slot ids are kept; props are clamped to
+   * the new component as the in-chat switch clamps them.
+   *
+   * Translations: the structure is shared, so every symmetric translation
+   * follows; each translation's content is re-clamped in the SAME revision
+   * when that is safe — the new revision becomes the default and the
+   * translation has no pending draft of its own. Otherwise the translation is
+   * left as it is (its next save clamps it) and named in `left`. A
+   * translation that owns its layout (asymmetric) is switched like the source,
+   * on its own plan — the page switches when ANY structure it owns holds
+   * something to switch. A structure the save would re-write that holds an
+   * `unresolved:` section refuses the whole page (the save would drop it).
+   *
+   * @param string $id
+   *   The node id.
+   * @param int $baseVid
+   *   The source head the caller previewed — a stale one is a conflict.
+   * @param string $name
+   *   The pair's short name.
+   * @param string $log
+   *   The revision log message.
+   * @param \Closure|null $beforeSave
+   *   Called right before the save; throw to refuse (nothing is written).
+   *
+   * @return array{vid: int, state: string, sections: int, pending_draft: bool, translations: list<string>, left: list<string>}
+   *   `translations` = languages whose content this revision converted.
+   *
+   * @throws \Drupal\aincient_pages\Exception\RevisionConflictException
+   *   When $baseVid is no longer the source head.
+   * @throws \InvalidArgumentException
+   *   When the page is gone, holds nothing of $name to switch, or a structure
+   *   the save would re-write holds an `unresolved:` section.
+   */
+  public function switchPage(string $id, int $baseVid, string $name, string $log, ?\Closure $beforeSave = NULL): array {
+    $this->moderation->assertHead($id, $baseVid);
+    $head = $this->loadHead($id);
+    if (!$head instanceof NodeInterface) {
+      throw new \InvalidArgumentException('not a page');
+    }
+    $head = $head->getUntranslated();
+    $moderated = $this->moderation->isModerated($head);
+    $state = $moderated ? $this->moderation->state($head) : '';
+    $isolated = $this->moderation->isolatesTranslations($head);
+    // The same check the preview reads (ComponentSwap::details()): a source
+    // head older than the default (another language saved since) is no draft.
+    $pending = $moderated && $this->moderation->hasPendingDraft($head);
+    $becomesDefault = !$moderated || $this->moderation->becomesDefault($head, $state);
+    $defaultVid = $isolated ? (int) $this->storage()->load($id)?->getRevisionId() : 0;
+
+    $revision = $this->moderation->createRevision($head);
+    $source = $revision->getUntranslated();
+    $plan = $this->switchPlan($this->resolve($source), $name);
+    // Which translations this revision may convert (decided before the
+    // source write changes what they inherit).
+    $convertible = [];
+    foreach (array_keys($revision->getTranslationLanguages(FALSE)) as $langcode) {
+      $convertible[$langcode] = !$isolated
+        || ($becomesDefault && (int) $this->moderation->latestVid($id, 'node', $langcode) <= $defaultVid);
+    }
+    // A translation that owns its layout switches on its own plan — even when
+    // the source holds nothing to switch (S3.1).
+    $own = [];
+    foreach ($convertible as $langcode => $ok) {
+      $translation = $revision->getTranslation($langcode);
+      if ($ok && $this->ownsStructure($translation)) {
+        $ownPlan = $this->switchPlan($this->resolve($translation), $name);
+        if ($ownPlan['schema'] !== NULL) {
+          $own[$langcode] = $ownPlan;
+        }
+      }
+    }
+    if ($plan['schema'] === NULL && $own === []) {
+      throw new \InvalidArgumentException(sprintf('nothing to switch — the page holds no older "%s".', $name));
+    }
+    // Any save drops a section whose component is not installed (validate()
+    // keeps discovered components only): refuse before writing anything, so
+    // no caller can lose one (S3.11). A symmetric translation inherits the
+    // source structure, checked with the source.
+    $resaved = $plan['schema'] !== NULL ? [$source] : [];
+    foreach (array_keys($own) as $langcode) {
+      $resaved[] = $revision->getTranslation($langcode);
+    }
+    foreach ($resaved as $entity) {
+      $unresolved = $this->unresolvedSection($entity);
+      if ($unresolved !== NULL) {
+        throw new \InvalidArgumentException(sprintf('the %s layout holds a section of "%s", which is no longer installed; saving would drop it.', $entity->language()->getId(), $unresolved));
+      }
+    }
+    if ($plan['schema'] !== NULL) {
+      $this->writeSchema($source, $plan['schema']);
+    }
+
+    $converted = [];
+    $left = [];
+    foreach ($convertible as $langcode => $ok) {
+      if (!$ok) {
+        $left[] = $langcode;
+        continue;
+      }
+      $translation = $revision->getTranslation($langcode);
+      $before = [(string) $translation->get('field_page_content')->value, $translation->hasField('field_page_structure') ? (string) $translation->get('field_page_structure')->value : ''];
+      if ($this->ownsStructure($translation)) {
+        if (!isset($own[$langcode])) {
+          continue;
+        }
+        $this->writeSchema($translation, $own[$langcode]['schema']);
+      }
+      elseif ($plan['schema'] !== NULL) {
+        // The shared structure now holds the new component: re-clamping this
+        // language's content against it is the conversion.
+        $this->writeSchema($translation, $this->resolve($translation));
+      }
+      $after = [(string) $translation->get('field_page_content')->value, $translation->hasField('field_page_structure') ? (string) $translation->get('field_page_structure')->value : ''];
+      if ($after !== $before) {
+        $converted[] = $langcode;
+      }
+    }
+    if ($isolated) {
+      $source->setRevisionTranslationAffected(TRUE);
+      foreach (array_keys($convertible) as $langcode) {
+        $revision->getTranslation($langcode)->setRevisionTranslationAffected(in_array($langcode, $converted, TRUE));
+      }
+    }
+    if ($moderated) {
+      $source->set('moderation_state', $state);
+    }
+    if ($source instanceof NodeInterface) {
+      $source->setRevisionUserId((int) $this->currentUser->id());
+      $source->setRevisionLogMessage($log);
+    }
+    // A swap is the owner's studio action, not a chat or studio co-authored edit.
+    $this->stampCoauthors($source, NULL);
+    // The caller's last check before the write (swap-all re-reads the edit
+    // lock here); it throws to refuse, and nothing is saved.
+    if ($beforeSave !== NULL) {
+      $beforeSave();
+    }
+    $source->save();
+    if ($becomesDefault) {
+      $this->syncAllTranslationAliases($source);
+    }
+    $switched = array_column($plan['sections'], 'id');
+    foreach ($own as $ownPlan) {
+      $switched = array_merge($switched, array_column($ownPlan['sections'], 'id'));
+    }
+    return [
+      'vid' => (int) $source->getRevisionId(),
+      'state' => $state,
+      'sections' => count(array_unique($switched)),
+      'pending_draft' => $pending,
+      'translations' => $converted,
+      'left' => $left,
+    ];
+  }
+
+  /**
+   * The short name of the first `unresolved:` section (a component no longer
+   * installed) in the structure THIS translation owns, or NULL — also NULL for
+   * a translation that inherits the source's structure (check the source).
+   */
+  public function unresolvedSection(ContentEntityInterface $node): ?string {
+    if (!$node->hasField('field_page_structure') || !$this->ownsStructure($node)) {
+      return NULL;
+    }
+    $structure = json_decode((string) $node->get('field_page_structure')->value, TRUE);
+    foreach (is_array($structure['slots'] ?? NULL) ? $structure['slots'] : [] as $slot) {
+      $component = is_array($slot) ? (string) ($slot['component'] ?? '') : '';
+      if (str_starts_with($component, ComponentId::UNRESOLVED . ':')) {
+        return ComponentId::short($component);
+      }
+    }
+    return NULL;
   }
 
   /**
@@ -1199,7 +1577,7 @@ final class PageStore {
     $schema['type'] = $this->pinnedType($node, $schema['type'] ?? NULL);
     // The stored layout is the keep set: a slot that already exists survives a
     // narrowed catalog (DECISIONS 0455, P0). A new node has nothing stored.
-    $keep = $node->isNew() ? [] : self::keepSet($this->storedStructure($node));
+    $keep = $node->isNew() ? [] : $this->storedKeepSet($node);
     // A draft loaded before a same-name pair existed says `testimonials` and
     // meant the component the slot stores. Where the stored slot (same id)
     // holds the other one of the pair, keep it: a save never switches a
@@ -1210,6 +1588,23 @@ final class PageStore {
       $held = is_string($id) ? (string) ($keep[$id]['component'] ?? '') : '';
       if ($name !== '' && !str_contains($name, ':') && str_contains($held, ':') && ComponentId::short($held) === $name) {
         $schema['sections'][$i]['component'] = $held;
+      }
+    }
+    // A row list saved with no ids at all (an old draft, an importer) takes
+    // the stored rows' ids where it matches them (0568), so a save never
+    // re-mints a row's identity and orphans its translations.
+    if (!$node->isNew() && is_array($schema['sections'] ?? NULL)) {
+      $stored = $this->layeredContent($node)['slots'] ?? [];
+      foreach ($schema['sections'] as $i => $section) {
+        $id = is_array($section) ? ($section['id'] ?? NULL) : NULL;
+        if (!is_string($id) || !is_array($stored[$id] ?? NULL) || !is_array($section['props'] ?? NULL)) {
+          continue;
+        }
+        foreach ($section['props'] as $prop => $rows) {
+          if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($stored[$id][$prop] ?? NULL)) {
+            $schema['sections'][$i]['props'][$prop] = RowIdentity::adoptIds($stored[$id][$prop], $rows);
+          }
+        }
       }
     }
     $clean = $this->validate($schema, $keep);
@@ -1223,6 +1618,12 @@ final class PageStore {
     $mixes = $components->mixes($clean['sections'] ?? []);
     if ($mixes !== []) {
       throw new ComponentMixException($mixes);
+    }
+    // A symmetric translation stores only what differs from the source
+    // (0568): a prop or row field it left as the source's keeps following the
+    // source, so a new picture or fit there reaches this language too.
+    if (!$this->ownsStructure($node) && !$this->isRecipe($clean['type'])) {
+      $split['content'] = $this->translationDelta($node, $split['content']);
     }
     $node->set('field_page_content', json_encode(ComponentId::mapContent($split['content'], $components->resolve(...))));
     // Source translation, or a translation that owns its layout, persists the
@@ -1260,6 +1661,48 @@ final class PageStore {
     // The teaser is likewise per-language content — persists onto THIS
     // translation's dedicated teaser fields.
     $this->writeTeaser($node, $clean['teaser'] ?? []);
+  }
+
+  /**
+   * A symmetric translation's content layer reduced to what differs from the
+   * source's (0568): per slot, props equal to the source's are dropped and a
+   * row list keeps only changed rows, as the source row id + changed fields.
+   */
+  private function translationDelta(ContentEntityInterface $node, array $content): array {
+    $source = $this->withRowIds($this->decode($node->getUntranslated(), 'field_page_content'));
+    $sourceSlots = is_array($source['slots'] ?? NULL) ? $source['slots'] : [];
+    // What this translation stored before: a row list it stored without ids
+    // (a full copy from before 0568) stays a full copy, ids left out, so an
+    // old translation keeps exactly what it shows and is never re-paired by
+    // position against a source that has changed since.
+    $own = $node->isNew() ? [] : $this->decode($node, 'field_page_content');
+    $ownSlots = is_array($own['slots'] ?? NULL) ? $own['slots'] : [];
+    foreach (is_array($content['slots'] ?? NULL) ? $content['slots'] : [] as $id => $props) {
+      if (!is_array($props) || !is_array($sourceSlots[$id] ?? NULL)) {
+        continue;
+      }
+      $whole = [];
+      foreach ($props as $prop => $rows) {
+        $stored = $ownSlots[$id][$prop] ?? NULL;
+        if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($stored) && !self::hasRowIds($stored)) {
+          $whole[$prop] = array_map(static fn(array $row): array => array_diff_key($row, ['id' => TRUE]), $rows);
+        }
+      }
+      $content['slots'][$id] = $whole + RowIdentity::diffProps($sourceSlots[$id], array_diff_key($props, $whole));
+    }
+    return $content;
+  }
+
+  /**
+   * Whether any row of a list carries a well-formed id.
+   */
+  private static function hasRowIds(array $rows): bool {
+    foreach ($rows as $row) {
+      if (RowIdentity::idOf($row) !== NULL) {
+        return TRUE;
+      }
+    }
+    return FALSE;
   }
 
   /**
@@ -1797,15 +2240,8 @@ final class PageStore {
    *   The aincient_page node, in the translation to resolve.
    */
   public function resolve(ContentEntityInterface $node): array {
-    $source = $node->getUntranslated();
     $structure = $this->storedStructure($node);
-
-    // Content: a non-source translation overlays the source copy (per-slot,
-    // per-key fallback); the source translation IS the base.
-    $content = $this->decode($node, 'field_page_content');
-    if ($node->language()->getId() !== $source->language()->getId()) {
-      $content = $this->overlayContent($this->decode($source, 'field_page_content'), $content);
-    }
+    $content = $this->layeredContent($node);
 
     $merged = PageSchemaCodec::merge($structure, $content, $this->isRecipe($this->clampKind($structure['type'] ?? '')));
     // Surface THIS translation's own SEO/meta override (raw — not merged with
@@ -1977,7 +2413,11 @@ final class PageStore {
     $node = $this->moderation->createRevision($head);
     $translation = $node->getTranslation($langcode);
     // Copy-on-write: seed the translation's structure from the source skeleton so
-    // it starts identical, then owns it. (Content overlay is untouched.)
+    // it starts identical, then owns it. Its content becomes the full layered
+    // copy it shows now (0568): a symmetric translation stores only what
+    // differs from the source, and an asymmetric one's rows are its own list.
+    $full = $this->layeredContent($translation);
+    $translation->set('field_page_content', json_encode(ComponentId::mapContent($full, $this->components($this->kindOf($translation))->resolve(...))));
     $translation->set('field_page_structure', $node->getUntranslated()->get('field_page_structure')->value);
     $translation->set('field_layout_mode', self::MODE_ASYMMETRIC);
     $saved = $this->savedObject($node, $translation);
@@ -2075,21 +2515,67 @@ final class PageStore {
   }
 
   /**
-   * Overlay a translation's content onto the source content (symmetric mode).
+   * The content layer this translation renders, every repeatable row with an id.
+   *
+   * Content: a non-source translation overlays the source copy (per-slot,
+   * per-key, per-row fallback); the source translation IS the base. Rows
+   * stored without an id get one derived from their slot and position on
+   * both sides (0568), so a page saved before row ids lines up as it did.
+   */
+  private function layeredContent(ContentEntityInterface $node): array {
+    $source = $node->getUntranslated();
+    $content = $this->withRowIds($this->decode($source, 'field_page_content'));
+    if ($node->language()->getId() !== $source->language()->getId()) {
+      $content = $this->withRowIds($this->overlayContent($content, $this->decode($node, 'field_page_content'), !$this->ownsStructure($node)));
+    }
+    return $content;
+  }
+
+  /**
+   * A content layer with every repeatable row carrying an id (derived where
+   * the stored row has none — {@see RowIdentity::derive}).
+   */
+  private function withRowIds(array $content): array {
+    if (!is_array($content['slots'] ?? NULL)) {
+      return $content;
+    }
+    foreach ($content['slots'] as $id => $props) {
+      if (is_array($props)) {
+        $content['slots'][$id] = RowIdentity::derive($props, (string) $id);
+      }
+    }
+    return $content;
+  }
+
+  /**
+   * Overlay a translation's content onto the source content.
    *
    * The translation wins WHERE it provides a value; the source fills the rest.
    * Handles both the landing shape ({title, slots:{id:{…}}}) and the flat blog
    * shape ({title, category, …}). Empty translation values fall back to source,
-   * so an untranslated field shows the source copy rather than a blank.
+   * so an untranslated field shows the source copy rather than a blank. A row
+   * list layers per row by id (0568): in a symmetric translation the source
+   * decides which rows exist, in an asymmetric one the translation does.
    */
-  private function overlayContent(array $source, array $lang): array {
+  private function overlayContent(array $source, array $lang, bool $symmetric = TRUE): array {
     $out = $source;
     foreach ($lang as $key => $value) {
       if ($key === 'slots' && is_array($value)) {
         $slots = is_array($source['slots'] ?? NULL) ? $source['slots'] : [];
         foreach ($value as $id => $props) {
           $base = is_array($slots[$id] ?? NULL) ? $slots[$id] : [];
-          $slots[$id] = array_merge($base, $this->present(is_array($props) ? $props : []));
+          $own = $this->present(is_array($props) ? $props : []);
+          foreach ($own as $prop => $rows) {
+            if (RowIdentity::isRowList($rows) && RowIdentity::isRowList($base[$prop] ?? NULL)) {
+              $own[$prop] = RowIdentity::overlay($base[$prop], $rows, $symmetric);
+            }
+            elseif ($symmetric && RowIdentity::isRowList($rows) && self::hasRowIds($rows)) {
+              // Stored differences for rows the source no longer has: in a
+              // symmetric translation the source decides the rows, so none.
+              unset($own[$prop]);
+            }
+          }
+          $slots[$id] = array_merge($base, $own);
         }
         $out['slots'] = $slots;
       }

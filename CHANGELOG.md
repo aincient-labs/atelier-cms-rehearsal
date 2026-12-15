@@ -7,13 +7,285 @@ public snapshot published from the development source.
 > `release/atelier-overlay/`. The topmost entry is the version a release publishes; write it
 > first (the release ledger is `release/atelier-deploys.tsv`).
 
-## [0.33.6] — 2026-12-05
+## [0.42.0] — 2026-12-15
 
-**Rehearsal base for patch branches with one owner (decision 0549, sandbox only).**
-- Ships the 0549 lane: immutable `candidate/X.Y.Z-<sha7>` branches, the publish check that the
-  candidate branch still names the approved commit, and the fallback that releases only the newest
-  candidate of a version. The next security cards rebuild `rehearsal/security/0.33` from this release.
-- OS packages updated: base image 2026-12-05.6 (Debian openssl 3.5.10).
+**Choose between same-name components, and swap every page at once.**
+- When a component pack ships a component with the same name as one of Atelier's (say, both have
+  a `testimonials`), choose which one pages get in **Site → Components → Same-name components**:
+  Atelier's everywhere, the pack's everywhere, or per page kind. With no choice the pack's is
+  used, as before, and updates never reset your choice.
+- **Swap all…** moves the pages that still use the other component. It shows a preview first,
+  per page and language: what each page would lose and what stops it (someone is editing it, or
+  a section's component is no longer installed). Each swapped page gets a new revision you can
+  restore, with every section in the same place; skipped pages are listed, and running it again
+  picks them up.
+- When a page has to switch components before an edit, the chat's preview card now says so in
+  plain words, and **Checks** points to Swap all.
+- Pack authors: `drush atelier:pack-validate` warns when a pack component shares a built-in's
+  name, and `drush atelier:components` lists the site's components and where each comes from.
+- The library Atelier uses to talk to AI providers is updated. Nothing changes in how the
+  assistant behaves; we checked it against our own test asks before and after.
+
+### Security
+- composer/installers is updated to v2.4.0 (was v2.3.0): fixes GHSA-cq4x-wmwc-7frq.
+
+To update, run `atelier app update`.
+
+## [0.41.0] — 2026-12-14
+
+**Slides: a picture behind your headline, and chat edits that keep your settings.**
+- A new section, **Slides**, puts a full-width picture behind the heading, text and buttons. One
+  slide makes a hero band; two to six step through as a carousel (arrows, dots, keys, swipe), and
+  autoplay is opt-in. A wide banner is shown whole, anything else is cropped around its focus
+  point, and the text sits on a dark scrim so it stays readable on any picture.
+- When the assistant edits one slide, pricing tier, card or question, everything it didn't touch
+  stays as it was, including settings you made in the studio such as a slide's Fit and Overlay.
+- Translations follow the original page: a new picture, price or row reaches every language,
+  while each language keeps its own words.
+- **Checks** points out a Centered hero whose image is never shown, and suggests Slides instead.
+- The assistant's instructions are about a third shorter, so every page edit costs less, and it no
+  longer removes jump links (`#pricing`) it has just set.
+
+To update, run `atelier app update`.
+
+## [0.40.0] — 2026-12-13
+
+**Choose what every crop keeps in view, and get more from Checks.**
+- In the Library, click an image's subject (or move the point with the arrow keys) to set its
+  focus point. Every crop of that image, on every screen size, keeps the subject in frame.
+- Small images are no longer blown up past their own size to fill a large layout.
+- An OpenAI-compatible endpoint such as LiteLLM or OpenRouter can now make pictures: the picture
+  models it serves (for example `gemini-2.5-flash-image`) appear under **Model roles**.
+- **Checks** warns about heading levels: no main heading, more than one, or a level skipped on
+  the way down.
+- **Checks** also lists sections a page can't show because their component is gone (say, after
+  a component pack was removed). The next edit removes them, so put the pack back first to keep
+  them.
+- **Review in Navigation** now opens the menu you just added a page to.
+- The Brand studio's font pairings preview in their real typefaces again.
+- The app serves at most 16 requests at once and queues the rest, so a burst of traffic can't
+  run it out of memory. The web installer, which Atelier never uses, is switched off.
+- A component pack mounted in a development setup no longer stops every update.
+
+To update, run `atelier app update`.
+
+## [0.39.0] — 2026-12-12
+
+**Pick images, pages and links faster, and let the assistant draft your navigation.**
+- Every image, page and block field is now one compact row with a thumbnail. Click it to
+  choose: images open in a large grid, pages and blocks in a small list. Its **⋯** menu
+  replaces, edits or removes the choice.
+- Links have one **Link to…** box. Type part of a page's title or address and choose it, or
+  type an address such as `/about`, `#faq` or `https://…`; the box says which one it is.
+- Draft pages can now be picked as link targets and special pages, marked **Draft**, with a
+  note that visitors won't see the link until the page is published.
+- In **Navigation & Pages**, ask the assistant to add, rename or remove menu links, or to set
+  the front, not-found and access-denied pages. It shows the changes on a card; nothing changes
+  until you **Apply** them and **Publish**.
+- The assistant finds the image or page you describe more reliably, and links to pages however
+  you name them (title, address or link).
+- Choosing an image, such as the site logo, no longer takes minutes to show the library.
+- If an update can't finish, the site now shows a short "Back soon" page instead of running the
+  new version on data it didn't update. Atelier Manager, or the console's one-click update, puts
+  the previous version back; the one-click update now does so reliably on Docker's containerd
+  image store too.
+
+To update, run `atelier app update`.
+
+## [0.38.1] — 2026-12-12
+
+**Updates no longer fail on a site whose front page isn't published yet.**
+- An update stopped and put the site's data back when the page chosen as the front page had
+  never been published, even though the update itself had worked. A front page that is still a
+  draft, or that was deleted, now gets a note in the update log instead. The site updates, and
+  the front page behaves as it did before.
+- **Navigation & Pages → Special pages** now warns when the front page you pick isn't
+  published: until you publish it, visitors to your site's address get the access-denied page.
+  You can still choose it.
+- Fixes a text-format setting that always showed as changed after updating to Drupal 11.5.
+
+To update, run `atelier app update`. If an earlier update to 0.37.0 or 0.38.0 stopped on your
+site's front page, this update goes through.
+
+## [0.38.0] — 2026-12-12
+
+**A site structure view you can work in, and Redirects in a room of its own.**
+- **Navigation & Pages → Structure** now uses the full width next to the chat. Each page is one
+  line with its title and address; select it to change its address, move it or add a page
+  under it, right there in the list (on a phone or tablet it opens as a sheet).
+- Moving pages is clearer. While you drag, a line and a label say where the page will land:
+  before or after a page on the same level, or inside it as a sub-page. With the keyboard,
+  **Alt** and the arrow keys move the focused page.
+- Fold branches away, and use **Find a page** to narrow a large site to the pages you need.
+- **Special pages** (front page, not-found and access-denied pages) is now a view of its own,
+  next to **Structure** and **Header and footer**.
+- **Redirects** is a new room in the **Site** menu, with its own chat. Ask for redirects in
+  plain words, one or a whole group at a time: the assistant lists every change it proposes,
+  and nothing is saved until you press **Apply**.
+- After you publish address changes, a **Review in Redirects** link takes you straight to the
+  redirects that were created. When you send an address visitors couldn't find to a page, you
+  pick it from your site structure.
+
+**Updates**
+- Drupal core 11.5.0.
+
+**Security**
+- The Coffee module 2.0.2 fixes a cross-site scripting issue (SA-CONTRIB-2026-357).
+- The Markdown library is updated to 2.10.12, which fixes three issues where crafted text could
+  make rendering very slow.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.37.0] — 2026-12-11
+
+**A second logo for dark backgrounds.**
+- In **Identity**, add an optional **Logo for dark backgrounds**: a light version of your logo.
+  Your site shows it wherever the background behind the logo is dark (the footer, on most
+  brands, and the side panel of the sign-in and maintenance screens), and your usual logo
+  everywhere else. Change a colour and the right logo follows.
+- The live preview now shows a logo you have picked before you publish it, and swaps between
+  the two logos as you try colours.
+- The logo settings are grouped by **Header** and **Footer**. A new **Show** setting starts on
+  **Automatic**; choose a logo by hand where the colour can't decide, such as a see-through
+  header over a photo.
+- Logos show whole in the picker, and the logo for dark backgrounds sits on a dark tile.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.36.1] — 2026-12-11
+
+**Half-filled sections no longer break the page preview.**
+- Adding a pricing section before it has any tiers showed "Couldn't render the preview" instead
+  of the page. The same happened to an FAQ question without an answer and to a testimonial
+  without a quote. These sections now preview, and publish, while you fill them in.
+
+**Security**
+- OS packages updated: Apache 2.4.72 fixes CVE-2026-130807, CVE-2026-137827, CVE-2026-138782 and
+  CVE-2026-141404; ImageMagick fixes CVE-2026-123273.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.36.0] — 2026-12-11
+
+**Pictures on pricing tiers, and a Fit choice for the split hero.**
+- Pricing tiers can show a picture across the top of each card. The section's **Fit** chooses
+  **Whole** (the full picture inside the frame) or **Crop** (the frame filled, cut around the
+  picture's focal point). When some tiers have a picture and others don't, prices and buttons
+  still line up, and "Most popular" sits on the picture's corner.
+- The split hero takes the same **Fit**: **Whole** shows the picture at its own shape, no taller
+  than most of the screen; **Crop** keeps the 4:3 frame. Existing heroes look as before; new ones
+  start with Whole.
+
+Fixes:
+- On the brand colour background, the featured pricing tier is visible again.
+- When every brand font ships with Atelier, **Settings** now says the fonts are served from your
+  site, instead of promising a consent banner that isn't needed.
+- The "someone is editing this page" banner names the room ("in Pages") instead of an internal
+  name.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.35.0] — 2026-12-10
+
+**Page addresses follow your site structure, with breadcrumbs and redirects.**
+- Arrange every page in one tree in **Navigation & Pages → Structure**. A page's address follows
+  where it sits: Web design under Services lives at `/services/web-design`. Before you publish, you
+  see every address that will change, and each old address keeps working as a redirect.
+- Nested pages can show a breadcrumb trail (`Home › Services › Web design`), switched in
+  **Header and footer**.
+- A new **Redirects** view lists every redirect, lets you add your own or import a spreadsheet of
+  old addresses, and shows the addresses visitors could not find, so you can send each one to a
+  page.
+- Redirects keep working on a frozen site and in a static export, which now carries them for
+  Netlify, Cloudflare Pages, Vercel, nginx and Apache.
+- The Navigation & Pages assistant can place pages for you; you still review the address changes
+  before publishing.
+- `sitemap.xml` now lists your pages, in the order of your structure.
+
+Fixes:
+- After an update, visitors' browsers now load the new styles straight away. Before, a browser
+  could keep the previous version's stylesheet, which showed the header's Menu button on desktop
+  next to the normal links.
+- A pricing tier's **Features** are shown again. In the editor, Features takes one item per line
+  and **Featured** is a checkbox; features saved before this release appear without re-saving.
+
+Nothing moves when you update: existing pages keep their addresses and the header stays as it
+was. When you are ready, **Update addresses** in the Structure view lists every change before
+applying it. Breadcrumbs start switched off on updated sites. On a desktop-app install, update the
+Atelier app as well so a frozen site answers moved pages' old addresses.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.34.2] — 2026-12-09
+
+### Security
+- OS package libc-bin is updated to 2.41-12+deb13u6 (was 2.41-12+deb13u5, base image 2026-12-08.9): fixes CVE-2026-84243.
+- OS package libc6 is updated to 2.41-12+deb13u6 (was 2.41-12+deb13u5, base image 2026-12-08.9): fixes CVE-2026-84243.
+
+## [0.34.1] — 2026-12-09
+
+**Gallery and grid images download at the size of their tile.**
+- Each picture in a gallery or grid now downloads at the width of its tile instead of the full
+  screen width. On a laptop, a tile in a three-column gallery is about a tenth of its old size,
+  so pages with galleries load much faster. Your pages look the same.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.34.0] — 2026-12-09
+
+**Pictures can show whole, not cropped, and images download smaller.**
+- Image, content and gallery sections have a **Fit** setting: **Crop** fills the frame as
+  before, **Whole** shows the picture at its own shape. New sections start as Whole, so a wide
+  photo or a screenshot is no longer cut off. In a gallery grid, Whole keeps even tiles with each
+  picture fitted inside. Sections you already have keep their look. Ask the assistant to "show
+  the whole picture" or "crop it", or change Fit in the section's settings.
+- Logo rows have a **Size** setting: small, medium (today's size) or large.
+- Single images download at the width they are shown, not the full screen width: a half-width
+  image on a laptop screen is about a quarter of its old size.
+- The page editor's **Canonical URL** field now says it does not change the page's address, and
+  warns when it points at another page of your site.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.33.2] — 2026-12-08
+
+**The header menu works on phones.**
+- On screens narrower than 768px the header menu disappeared, so visitors on a phone could only
+  reach your home page. The header now shows a **Menu** button there. It opens all your header
+  links in one list, with child links indented under their parent. It works without JavaScript,
+  and Escape or a tap outside closes it. The header looks the same as before on wider screens.
+
+**Security**
+- OS packages updated: libde265 1.1.3 fixes CVE-2026-88373, a flaw in HEIC image decoding.
+
+To update, run `atelier app update`, or re-run the installer as described in the quickstart's
+**Upgrade** section. If your site is frozen, choose **Freeze now** after updating: visitors keep
+seeing the old snapshot until you do.
+
+## [0.33.1] — 2026-12-05
+
+**Updated system packages, including OpenSSL.**
+- The Atelier image now builds on an updated Debian base with OpenSSL 3.5.10, which fixes
+  high-severity OpenSSL vulnerabilities present in 0.33.0.
+- The page editor's preview answers a malformed request with a clear error instead of a server
+  error.
+
+Nothing changes on your site. To update, run `atelier app update`, or re-run the installer as
+described in the quickstart's **Upgrade** section.
 
 ## [0.33.0] — 2026-12-02
 

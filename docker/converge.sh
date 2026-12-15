@@ -80,9 +80,36 @@ recovery_hint() {
 # otherwise (e.g. the slim curl topology). Anything that is not `ok` makes the
 # updater sidecar re-pin the previous image, which is the correct response to
 # every refusal here.
+#
+# Always also written to a container-local file, which the entrypoint reads to
+# decide whether this image may serve the site (Manager sites mount no /shared).
+LOCAL_RESULT="${AINCIENT_LOCAL_RESULT:-/run/atelier/converge.result}"
+#
+# Each write is a rename, so a reader (the updater polls the shared file) never
+# sees a created-but-empty file. `restoring` is a passing state: readers wait
+# for what follows it, unless converge is over (entrypoint.sh, updater.sh).
 write_result() {
+  mkdir -p "$(dirname "$LOCAL_RESULT")" 2>/dev/null || true
+  write_atomically "$LOCAL_RESULT" "$1"
   [ -d "$SHARED_DIR" ] || return 0
-  printf '%s' "$1" > "${SHARED_DIR}/converge.result" 2>/dev/null || true
+  write_atomically "${SHARED_DIR}/converge.result" "$1"
+}
+write_atomically() {
+  printf '%s' "$2" > "$1.tmp" 2>/dev/null && mv -f "$1.tmp" "$1" 2>/dev/null || true
+}
+
+# Noted (container-locally, beside the result) when the database was last
+# converged by this very version: a failed full converge then rolls back to data
+# that is this version's own, and entrypoint.sh serves it rather than the
+# maintenance page. Only a release stamp counts; `dev` and unstamped builds
+# cannot tell, so they never note it.
+note_same_version() {
+  local site stamp="${ATELIER_VERSION:-}"
+  case "$stamp" in ''|dev) return 0 ;; esac
+  site="$(recorded_version)"
+  [ "$site" = "$stamp" ] || return 0
+  mkdir -p "$(dirname "$LOCAL_RESULT")" 2>/dev/null || true
+  : > "$(dirname "$LOCAL_RESULT")/same-version" 2>/dev/null || true
 }
 
 # --- Helpers ----------------------------------------------------------------
@@ -97,7 +124,11 @@ db_ready() { $DRUSH sql:query 'SELECT 1;' >/dev/null 2>&1; }
 # A populated database whose code is missing answers false here. Never branch to
 # anything destructive on this predicate — use database_state().
 site_installed() {
-  $DRUSH status --field=bootstrap 2>/dev/null | grep -qi 'Successful'
+  # Read whole, then searched: `drush … | grep -q` under pipefail can fail on a
+  # SIGPIPE when grep stops early, and this answer picks the branch.
+  local answer
+  answer="$($DRUSH status --field=bootstrap 2>/dev/null || true)"
+  grep -qi 'Successful' <<<"$answer"
 }
 
 # --- Is there data here? ------------------------------------------------------
@@ -261,9 +292,13 @@ installed_extensions() {
 # Echo every extension name this image actually ships, one per line. Deliberately
 # not `find -printf` (GNU-only): the basename is stripped with sed so this runs
 # anywhere, including the busybox find in the bats test image.
+# Mounted packs are symlinks in $PACKS_LINK_DIR, which a plain find does not
+# enter, so that directory alone is walked with -L.
 available_extensions() {
-  find "$DRUPAL_ROOT" -name '*.info.yml' 2>/dev/null \
-    | sed -e 's|.*/||' -e 's/\.info\.yml$//' | sort -u
+  {
+    find "$DRUPAL_ROOT" -name '*.info.yml' 2>/dev/null
+    if [ -d "$PACKS_LINK_DIR" ]; then find -L "$PACKS_LINK_DIR" -name '*.info.yml' 2>/dev/null; fi
+  } | sed -e 's|.*/||' -e 's/\.info\.yml$//' | sort -u
 }
 
 # Refuse, without side effects, if any installed module's code is gone.
@@ -550,7 +585,29 @@ restore_snapshot() {
   log "ROLLBACK: restoring database from snapshot"
   $DRUSH sql:drop -y
   zcat "$SNAPSHOT_FILE" | $DRUSH sql:cli
-  $DRUSH cache:rebuild || true
+  clear_caches_without_booting
+}
+
+# After a rollback the database belongs to the PREVIOUS image again, but this
+# process is still the NEW image. A `drush cache:rebuild` here would compile the
+# new code's container (its hook map included) into cache_container and fill the
+# other bins from it; the previous image then boots on those caches and calls a
+# hook function its code does not have ("Class "<module>_<hook>" does not exist",
+# a 500 on every page; found by component-id-rewrite on cms 0556, which adds a
+# procedural hook). So empty every cache bin bootstrap-free and let the previous
+# image build its own on its first boot.
+clear_caches_without_booting() {
+  log "emptying the caches for the restored site (no bootstrap)"
+  case "${DATABASE_URL:-pgsql://}" in
+    pgsql:*)
+      $DRUSH sql:query "DO \$\$ DECLARE t text; BEGIN FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND (tablename LIKE 'cache\\_%' OR tablename = 'cachetags') LOOP EXECUTE format('TRUNCATE %I', t); END LOOP; END \$\$;" \
+        || log "WARN: could not empty the cache bins"
+      ;;
+    *)
+      $DRUSH sql:query 'TRUNCATE cache_container; TRUNCATE cache_bootstrap; TRUNCATE cache_discovery; TRUNCATE cache_default; TRUNCATE cache_entity; TRUNCATE cache_render; TRUNCATE cache_data; TRUNCATE cache_menu; TRUNCATE cache_file_parsing;' >/dev/null 2>&1 || true
+      ;;
+  esac
+  $DRUSH sql:query "DELETE FROM key_value WHERE collection = 'state' AND name = 'system.module.files';" >/dev/null 2>&1 || true
 }
 
 upgrade() {
@@ -560,6 +617,7 @@ upgrade() {
   # image missing code the state depends on — is asked by main() before the branch
   # is even chosen, because a site in that condition cannot reach this function.
   check_upgrade_floor
+  note_same_version
   take_snapshot
 
   # From here, any failure rolls the database back to the snapshot AND records
@@ -567,7 +625,9 @@ upgrade() {
   # (which now includes a front-door render, see healthcheck.sh) runs under this
   # trap too, so an upgrade that leaves the site serving a 404 rolls back and
   # reports failure instead of being declared healthy.
-  trap 'log "upgrade failed — the converged site is not healthy"; restore_snapshot; write_result rolledback; recovery_hint; die "rolled back to pre-upgrade snapshot"' ERR
+  # `restoring` goes down first: a restore that dies leaves it, so nothing reads a
+  # half-restored database as either version's (entrypoint.sh, updater.sh).
+  trap 'log "upgrade failed — the converged site is not healthy"; write_result restoring; restore_snapshot; write_result rolledback; recovery_hint; die "rolled back to pre-upgrade snapshot"' ERR
 
   # Drop the caches that pin extension FILE PATHS before anything bootstraps.
   #
@@ -769,24 +829,50 @@ refuse_unbootable() {
 # Idempotent (pm:install on an enabled module is a no-op) and NEVER fatal: a
 # pack that fails to enable logs and is skipped — a bad pack must not take the
 # site down (§3.3 has the same rule for a bad component).
+# The `module:` a packs.d drop-in declares, or nothing when it has no valid
+# one. The one key we read; anything else in the drop-in is for future majors.
+pack_module() {
+  local module
+  module="$(sed -n 's/^module:[[:space:]]*//p' "$1" | head -n 1 | tr -d '"'"'"'[:space:]')"
+  printf '%s' "$module" | grep -Eq '^[a-z][a-z0-9_]*$' && printf '%s' "$module"
+}
+
+# Link one mounted pack source into modules/packs (never over a baked pack).
+# A new image starts with an empty modules/packs, so this has to run before
+# check_installed_code_present: otherwise an installed mounted pack reads as
+# code the image lacks and every image swap is refused (missing-code).
+link_mounted_pack() {
+  local module="$1"
+  [ -d "$PACKS_SRC/$module" ] || return 0
+  [ -e "$PACKS_LINK_DIR/$module" ] && return 0
+  [ -d "${DRUPAL_ROOT}/modules/custom/$module" ] && return 0
+  mkdir -p "$PACKS_LINK_DIR" && ln -s "$PACKS_SRC/$module" "$PACKS_LINK_DIR/$module" || return 1
+  log "linked mounted pack $module into modules/packs"
+}
+
+# Every declared pack's mount, linked. Touches only modules/packs, never the
+# database, so it is safe before the branch decision. Never fatal.
+link_mounted_packs() {
+  local decl module
+  [ -d "$PACKS_D" ] || return 0
+  for decl in "$PACKS_D"/*.yml; do
+    [ -e "$decl" ] || return 0
+    module="$(pack_module "$decl")" || continue
+    link_mounted_pack "$module" || log "WARNING: could not link mounted pack $module"
+  done
+}
+
 enable_packs() {
   local decl module installed=0
   [ -d "$PACKS_D" ] || return 0
   for decl in "$PACKS_D"/*.yml; do
     [ -e "$decl" ] || return 0  # unmatched glob — no packs declared
-    # The one key we read: `module: <machine_name>`. Anything else in the
-    # drop-in is for future majors; unknown keys are ignored, not errors.
-    module="$(sed -n 's/^module:[[:space:]]*//p' "$decl" | head -n 1 | tr -d '"'"'"'[:space:]')"
-    if [ -z "$module" ] || ! printf '%s' "$module" | grep -Eq '^[a-z][a-z0-9_]*$'; then
+    if ! module="$(pack_module "$decl")"; then
       log "WARNING: $decl declares no valid 'module:' key; pack skipped"
       continue
     fi
-    if [ -d "$PACKS_SRC/$module" ] && [ ! -e "$PACKS_LINK_DIR/$module" ] && [ ! -d "${DRUPAL_ROOT}/modules/custom/$module" ]; then
-      mkdir -p "$PACKS_LINK_DIR"
-      ln -s "$PACKS_SRC/$module" "$PACKS_LINK_DIR/$module" \
-        || { log "WARNING: could not link mounted pack $module; pack skipped"; continue; }
-      log "linked mounted pack $module into modules/packs"
-    fi
+    link_mounted_pack "$module" \
+      || { log "WARNING: could not link mounted pack $module; pack skipped"; continue; }
     if $DRUSH pm:install "$module" -y; then
       log "pack $module enabled"
       installed=1
@@ -824,6 +910,9 @@ main() {
     # cause of an unbootable site, and it is bootstrap-free precisely so it can
     # run here. It used to live inside upgrade(), i.e. only ever reachable by
     # sites that could already boot — unreachable in the one case it exists for.
+    # A dev stack's mounted packs are linked first: they are code this image
+    # has, just not in place yet on a fresh container.
+    link_mounted_packs
     check_installed_code_present
 
     if site_installed; then
@@ -844,9 +933,11 @@ main() {
     # health check renders the front page, so an install that finished without a
     # working front door (e.g. the demo homepage seed failed and page.front was
     # never repointed off the empty /node) fails HERE rather than booting a site
-    # that greets its first visitor with a 404.
+    # that greets its first visitor with a 404. Strict: a fresh install's front
+    # page is ours, so the owner-content exemption (healthcheck.sh check 4,
+    # DECISIONS 0562) does not apply.
     log "running health check"
-    "$HEALTHCHECK_CMD" || { write_result install-failed; recovery_hint; die "post-install health check failed"; }
+    AINCIENT_HEALTH_STRICT_FRONT=1 "$HEALTHCHECK_CMD" || { write_result install-failed; recovery_hint; die "post-install health check failed"; }
   fi
   # Packs on every start: a drop-in that failed to enable last time is retried,
   # and pm:install on an enabled module is a no-op.

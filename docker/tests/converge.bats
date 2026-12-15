@@ -16,6 +16,7 @@ setup() {
   export HEALTHCHECK_CMD=true                        # healthy unless overridden
   export AINCIENT_SHARED_DIR="$BATS_TEST_TMPDIR/shared"  # the updater's volume
   export AINCIENT_PRIVATE_DIR="$BATS_TEST_TMPDIR/private"
+  export AINCIENT_LOCAL_RESULT="$BATS_TEST_TMPDIR/run/converge.result"  # what entrypoint.sh reads
   mkdir -p "$AINCIENT_SHARED_DIR" "$AINCIENT_PRIVATE_DIR"
   : > "$DRUSH_LOG"
 }
@@ -219,6 +220,19 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   [[ "$output" == *"rolled back"* ]]
 }
 
+@test "a rollback empties the caches without booting the new code" {
+  # A cache:rebuild after the restore ran the NEW image's code on the OLD
+  # database: it cached the new container (hook map included), and the
+  # previous image then served 500s calling a hook it does not have
+  # (component-id-rewrite on cms 0556). The restore must clear caches by SQL.
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  cli_line=$(grep -n "sql:cli" "$DRUSH_LOG" | tail -1 | cut -d: -f1)
+  ! tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "cache:rebuild"
+  tail -n +"$cli_line" "$DRUSH_LOG" | grep -q "TRUNCATE %I"
+}
+
 @test "UNHEALTHY upgrade rolls back too (regression guard: health under the trap)" {
   # Guards the exact bug found on 2026-05-31: a failing health check used to
   # NOT roll back because the ERR trap was cleared before the check ran.
@@ -235,6 +249,46 @@ line_of() { grep -n -- "$1" "$DRUSH_LOG" | head -1 | cut -d: -f1; }
   run bash "$CONVERGE"
   [ "$status" -ne 0 ]
   [ "$(result)" = "rolledback" ]
+}
+
+@test "the outcome is also written container-locally, with no /shared mounted (Manager sites)" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1
+  rm -rf "$AINCIENT_SHARED_DIR"
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "rolledback" ]
+  [ ! -e "$AINCIENT_SHARED_DIR/converge.result" ]
+}
+
+@test "a restore that dies leaves result=restoring, never nothing and never rolledback" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1 MOCK_RESTORE_FAIL=1
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "restoring" ]
+  [ "$(result)" = "restoring" ]
+}
+
+@test "a full converge on data this same release converged notes same-version" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1 ATELIER_VERSION=0.39.0 MOCK_STATE_aincient_appliance_version=0.39.0
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [ -e "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version" ]
+}
+
+@test "an upgrade from another release, or a dev build, never notes same-version" {
+  export MOCK_INSTALLED=1 MOCK_UPDATEDB_FAIL=1 ATELIER_VERSION=0.39.0 MOCK_STATE_aincient_appliance_version=0.38.1
+  run bash "$CONVERGE"
+  [ ! -e "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version" ]
+  export ATELIER_VERSION=dev MOCK_STATE_aincient_appliance_version=dev
+  run bash "$CONVERGE"
+  [ ! -e "$(dirname "$AINCIENT_LOCAL_RESULT")/same-version" ]
+}
+
+@test "the result file is replaced by a rename, never left as a .tmp" {
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$(cat "$AINCIENT_LOCAL_RESULT")" = "ok" ]
+  [ ! -e "$AINCIENT_LOCAL_RESULT.tmp" ] && [ ! -e "$AINCIENT_SHARED_DIR/converge.result.tmp" ]
 }
 
 @test "healthy upgrade does NOT roll back" {
@@ -607,6 +661,38 @@ pack_env() {
   grep -q "pm:install acme_pack -y" "$DRUSH_LOG"
 }
 
+@test "an INSTALLED mounted pack on a fresh container is linked before the missing-code check" {
+  # The dev-stack image swap: the site has acme_pack installed, the new
+  # container's modules/packs is empty, the source is mounted. It used to be
+  # linked only in enable_packs, after the check, so every swap was refused.
+  export MOCK_INSTALLED=1
+  stage_docroot node
+  export MOCK_CORE_EXTENSION="$(core_extension node acme_pack)"
+  pack_env
+  mkdir -p "$AINCIENT_PACKS_SRC/acme_pack"
+  printf 'name: acme\ntype: module\n' > "$AINCIENT_PACKS_SRC/acme_pack/acme_pack.info.yml"
+  printf 'module: acme_pack\n' > "$AINCIENT_PACKS_D/acme.yml"
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"missing code your site uses"* ]]
+  [ -L "$AINCIENT_PACKS_LINK_DIR/acme_pack" ]
+  [ "$(result)" = "ok" ]
+  grep -q "updatedb" "$DRUSH_LOG"
+}
+
+@test "an installed pack with NO source mounted is still refused as missing code" {
+  export MOCK_INSTALLED=1
+  stage_docroot node
+  export MOCK_CORE_EXTENSION="$(core_extension node acme_pack)"
+  pack_env
+  printf 'module: acme_pack\n' > "$AINCIENT_PACKS_D/acme.yml"
+  run bash "$CONVERGE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing code your site uses"* ]]
+  [ "$(result)" = "missing-code" ]
+  ! grep -q "updatedb" "$DRUSH_LOG"
+}
+
 @test "a BAKED pack (modules/custom) is never shadowed by a mount link" {
   export MOCK_INSTALLED=1
   stage_docroot node
@@ -792,4 +878,22 @@ fp_of() { { cat "$AINCIENT_FINGERPRINT_FILE"; printf 'import-config=%s\n' "${AIN
   run bash "$CONVERGE"
   [ "$status" -eq 0 ]
   grep -q "aincient:seed-credentials" "$DRUSH_LOG"
+}
+
+@test "fresh install runs the health gate strict (0562); an upgrade does not" {
+  probe="$BATS_TEST_TMPDIR/health-probe.sh"
+  printf '#!/usr/bin/env bash\necho "strict=${AINCIENT_HEALTH_STRICT_FRONT:-0}" >> "%s/health.env"\n' "$BATS_TEST_TMPDIR" > "$probe"
+  chmod +x "$probe"
+  export HEALTHCHECK_CMD="$probe"
+
+  export MOCK_INSTALLED=0
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -qx "strict=1" "$BATS_TEST_TMPDIR/health.env"
+
+  : > "$BATS_TEST_TMPDIR/health.env"
+  export MOCK_INSTALLED=1
+  run bash "$CONVERGE"
+  [ "$status" -eq 0 ]
+  grep -qx "strict=0" "$BATS_TEST_TMPDIR/health.env"
 }
