@@ -52,7 +52,11 @@ idempotent:
   image swap makes stale (extension paths, and the parsed-YAML bin — see below) →
   `drush updatedb` (runs this image's `hook_update_N` / `hook_post_update`) →
   `drush config:import` (re-asserts this image's `config/sync`) → `cache:rebuild` →
-  **health check** → **roll back to the snapshot** if anything fails.
+  **health check** → **roll back to the snapshot** if anything fails. The health
+  check (`healthcheck.sh`, also the image's Docker `HEALTHCHECK`) fails only for what
+  the upgrade can have broken: a front page that refuses visitors because the owner
+  never published it (403) or deleted it (404) is a `[health] WARN:`, not a failure;
+  a fresh install is strict (`AINCIENT_HEALTH_STRICT_FRONT=1`). DECISIONS 0562.
 - **Existing database, already converged by this very build** (a restart, a host
   reboot, a resting site woken by the Atelier engine) → **restart**: only the
   missing-code check, packs and (when the environment names some) credential seeds
@@ -137,6 +141,14 @@ same registry-before-pull idea applied to the *other* refusal below.)
 
 The label is stamped by the release workflow *from the file*, so the enforced floor
 and the advertised one can't disagree.
+
+**Raising it is gated.** The release lane's `Upgrade floor` job
+(`tools/lane/floor.sh`, decision 0566; source in `release/atelier-overlay/tools/lane/`)
+compares the candidate with the previous release — the newest `vX.Y.Z` tag on the
+candidate's own line, so a `security/X.Y` patch compares with the previous patch —
+and blocks the release when an update function, one of our modules or a `drupal/*`
+package was removed without raising the floor, or when the floor names a version
+that was never released. No earlier tag: skipped. The gate verdict shows the line.
 
 **Enforcement.** On upgrade, converge compares the floor against
 `aincient.appliance_version` — the version State records after every successful
@@ -283,18 +295,26 @@ console "Upgrade" / chat command   →  writes /shared/upgrade.request
 updater sidecar sees the flag      →  records the running image digest
                                    →  docker compose up -d --pull always app
 app restarts on the new image      →  entrypoint runs converge.sh
-converge reports its outcome       →  writes /shared/converge.result (ok|rolledback)
+converge reports its outcome       →  writes /shared/converge.result (ok|rolledback|…)
 updater reads the result           →  ok: status=done
-                                   →  rolledback: RE-PIN app to the previous digest,
-                                                  status=failed
+                                   →  restoring: status=failed, no re-pin (the
+                                                  restore did not finish)
+                                   →  anything else: RE-PIN app to the previous
+                                                  image (kept as atelier-keep/
+                                                  <project>:previous; pulled by
+                                                  digest if gone), status=failed
 ```
 
 The sidecar can't trust container-start alone: the app entrypoint starts the
-webserver **even when converge rolls back** (so the operator can inspect the
-rolled-back site). So the updater reads `converge.result` to tell a healthy
-upgrade from a rolled-back one, and on rollback it re-pins the app to the image
-digest it was running before the pull — DB *and* code return to the last-known
-good state, not just the DB.
+webserver even when converge fails. After a rollback (or a refusal, or an
+unfinished restore) it serves only a static **maintenance page** (HTTP 503, no
+PHP; frozen snapshot and static files still served), because the database is
+the previous version's, not this image's (DECISIONS 0562). The outcome is also
+written to `/run/atelier/converge.result` inside the container, which is how the
+entrypoint decides without `/shared`. So the updater reads `converge.result` to
+tell a healthy upgrade from a rolled-back one, and on rollback it re-pins the
+app to the image it was running before the pull — DB *and* code return to the
+last-known good state, not just the DB.
 
 On-brand: the trigger can be a console action — *"update AIncient to the latest
 version"* — with `updatedb` progress and the health result streamed back as chat.
@@ -363,6 +383,18 @@ extra download of the package layer, ~66–68 MB).
   published base that any release pinned is never deleted — old tags must stay rebuildable.
 - **Base labels** are only `dev.atelier.base.*`; the app image inherits them and must never inherit
   a label the Manager reads.
+
+### Worker pool: capped mod_php (DECISIONS 0542)
+
+Apache runs `mpm_prefork` with Debian's mod_php (not thread-safe, so no event/worker MPM). The pool is
+capped in `aincient-workers.conf`: at most **16 workers**, 2 started, 2–4 kept spare, each recycled
+after 1000 connections. Debian's default of 150 could ask for several GB in a burst; with the cap,
+requests beyond 16 queue in Apache's listen backlog instead. The edge serves frozen pages itself, so
+Apache only sees the console, logged-in editors and Live pages. php-fpm, FreeUnit and FrankenPHP
+were weighed and not adopted (stability, all-Debian SBOM); see 0542 for when to revisit.
+
+`aincient-no-installer.conf` denies `/core/install.php` (403): converge installs with drush, so the
+web installer is only ever a probe. Smoke asserts both.
 
 ## Try it
 

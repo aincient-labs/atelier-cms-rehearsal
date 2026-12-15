@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Drupal\aincient_pages\Controller;
 
+use Drupal\aincient_core\Asset\AssetVersion;
 use Drupal\aincient_pages\BlockStore;
 use Drupal\aincient_pages\BrandRepository;
 use Drupal\aincient_pages\CollectionInventory;
@@ -125,25 +126,35 @@ final class PageSpikeController implements ContainerInjectionInterface {
     ];
     $content = (string) $this->renderer->renderInIsolation($build);
     $path = $this->moduleList->getPath('aincient_pages');
-    $content .= $this->galleryIsland($content, $path);
-    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
+    $content .= $this->islands($content, $path);
+    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
     return new Response($this->shell($content, $css, $title, $this->brand->cssVariables(), '', FALSE));
   }
 
   /**
-   * The gallery island's script tag, or '' (DECISIONS 0523).
+   * Script tags for the islands the rendered markup needs, or ''.
    *
-   * Carousel controls + lightbox over a carousel that already scrolls with no
-   * JavaScript. Loaded only when a carousel or lightbox gallery rendered; the
-   * studio previews get it too, so the author can try the controls before
-   * publishing. The bespoke shell bypasses #attached (the consent.js precedent).
+   * Each island is progressive enhancement over markup that already works with
+   * no JavaScript, and is loaded only when its hook attribute is in $content:
+   *  - gallery (DECISIONS 0523): carousel controls + lightbox, for a carousel
+   *    or lightbox gallery. The studio previews get it too, so the author can
+   *    try the controls before publishing.
+   *  - slides (0567): arrows, dots, keys and opt-in autoplay for a Slides
+   *    carousel (a single slide needs none, but loads it for one code path).
+   *  - site-menu (atelier-cms#40): Escape / tap-outside / close-on-widen for
+   *    the site header's narrow-screen menu disclosure.
+   * The bespoke shell bypasses #attached (the consent.js precedent); the
+   * static export picks the files up from these script tags.
    */
-  private function galleryIsland(string $content, string $path): string {
-    if (!str_contains($content, 'data-gallery=')) {
-      return '';
+  private function islands(string $content, string $path): string {
+    $tags = '';
+    foreach (['data-gallery=' => 'gallery', 'data-slides=' => 'slides', 'data-site-menu' => 'site-menu'] as $hook => $island) {
+      if (str_contains($content, $hook)) {
+        $src = htmlspecialchars(base_path() . $path . "/js/$island.js?v=" . AssetVersion::of("$path/js/$island.js"), ENT_QUOTES);
+        $tags .= "\n<script src=\"$src\" defer></script>";
+      }
     }
-    $src = htmlspecialchars(base_path() . $path . '/js/gallery.js?v=' . @filemtime("$path/js/gallery.js"), ENT_QUOTES);
-    return "\n<script src=\"$src\" defer></script>";
+    return $tags;
   }
 
   /**
@@ -156,16 +167,30 @@ final class PageSpikeController implements ContainerInjectionInterface {
    * web fonts as a real page, so the chrome reskins with the live Foundations.
    */
   public function renderChrome(array $headerProps, array $footerProps): Response {
+    // The draft Breadcrumbs switch is a header setting but not a header prop:
+    // when on, the preview shows a sample trail under the header.
+    $trailOn = (bool) ($headerProps['breadcrumbs'] ?? FALSE);
+    unset($headerProps['breadcrumbs']);
     $header = $this->component('site-header', $headerProps);
     $this->chrome->cacheability()->applyTo($header);
+    $trail = $trailOn ? $this->component('breadcrumb', [
+      'items' => [
+        ['label' => (string) t('Home'), 'url' => '#'],
+        ['label' => (string) t('Services'), 'url' => '#'],
+      ],
+      'current' => (string) t('Web design'),
+    ]) : [];
+    $body = $this->chromePreviewBody();
     $build = [
       $header,
-      $this->chromePreviewBody(),
+      $trail,
+      $body,
       $this->component('site-footer', $footerProps),
     ];
     $content = (string) $this->renderer->renderInIsolation($build);
     $path = $this->moduleList->getPath('aincient_pages');
-    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
+    $content .= $this->islands($content, $path);
+    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
     // Chrome preview is always a studio surface — never show the consent banner.
     return new Response($this->shell($content, $css, 'Chrome preview', $this->brand->cssVariables(), '', FALSE));
   }
@@ -249,6 +274,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // page's own sections inside a <main> landmark (a11y: landmark-one-main).
     $build = array_merge(
       [$this->siteHeader()],
+      $node !== NULL ? $this->breadcrumb($node) : [],
       [[
         '#type' => 'html_tag',
         '#tag' => 'main',
@@ -281,7 +307,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
     }
 
     $path = $this->moduleList->getPath('aincient_pages');
-    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . @filemtime("$path/assets/aincient-pages.css");
+    $css = base_path() . $path . '/assets/aincient-pages.css?v=' . AssetVersion::of("$path/assets/aincient-pages.css");
     // Collection island — progressive enhancement over the already-correct list
     // (DECISIONS 0329). Loaded ONLY when an index-mode collection actually
     // rendered (the data hook is in the markup) and only on a real canonical
@@ -289,10 +315,10 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // yet. The bespoke shell bypasses #attached, so link the self-contained,
     // deferred script directly — the consent.js precedent.
     if ($node !== NULL && str_contains($content, 'data-collection="index"')) {
-      $islandSrc = htmlspecialchars(base_path() . $path . '/js/collection.js?v=' . @filemtime("$path/js/collection.js"), ENT_QUOTES);
+      $islandSrc = htmlspecialchars(base_path() . $path . '/js/collection.js?v=' . AssetVersion::of("$path/js/collection.js"), ENT_QUOTES);
       $content .= "\n<script src=\"$islandSrc\" defer></script>";
     }
-    $content .= $this->galleryIsland($content, $path);
+    $content .= $this->islands($content, $path);
     // The site brand: a :root override injected after the stylesheet, so the
     // design tokens reskin every component with no rebuild.
     $brandCss = $this->brand->cssVariables();
@@ -412,6 +438,11 @@ final class PageSpikeController implements ContainerInjectionInterface {
       // Tone rhythm applies to the inline section palette only.
       if (!isset($section['props']['tone']) && in_array($name, ['features', 'stats'], TRUE)) {
         $section['props']['tone'] = $rhythm[$r++ % 2];
+      }
+      // Slides opening the page is its hero (C-07): its first heading is the
+      // page's <h1>. Renderer-internal, never stored (PageStore drops it).
+      if ($name === 'slides') {
+        $section['props']['opener'] = $build === [];
       }
       $b = $this->renderSection($section, $langcode, $identify);
       if ($b !== NULL) {
@@ -787,15 +818,27 @@ final class PageSpikeController implements ContainerInjectionInterface {
         $props[$flag] = filter_var($props[$flag], FILTER_VALIDATE_BOOLEAN);
       }
     }
+    // Typed row fields (pricing tiers: `features` list, `featured` bool),
+    // atelier-cms#47 — also repairs rows a studio text box saved as strings.
+    $props = ComponentCatalog::normalizeRows($props);
     // Image SLOTS: a (component, prop) mapped in VIEW_MODES renders through Rift
     // as a responsive <picture> render array in the named view mode, lifted OUT
     // of the validated string props into an SDC #slot (a render array can't live
     // in a typed string prop — same reason `embed` feeds its body via a slot).
     // Only converted components are mapped, so every other image prop still
     // flows through the URL path in resolveEmbeds() below (back-compat).
+    // Image fit (0552): crop | whole picks the view mode; absent = crop. An
+    // unknown value never reaches the SDC enum (it would 500 the page).
+    $fit = self::fitOf($props);
+    if (array_key_exists('fit', $props) && !in_array($props['fit'], PageStore::FITS, TRUE)) {
+      unset($props['fit']);
+    }
+    if ($name === 'logos' && array_key_exists('size', $props) && !in_array($props['size'], PageStore::SIZES, TRUE)) {
+      unset($props['size']);
+    }
     $slots = [];
     foreach ($this->imageProps($name) as $prop => $tuning) {
-      $viewMode = (string) ($tuning['view_mode'] ?? '');
+      $viewMode = self::viewModeFor($tuning, $fit);
       if ($viewMode === '' || !array_key_exists($prop, $props)) {
         continue;
       }
@@ -835,7 +878,7 @@ final class PageSpikeController implements ContainerInjectionInterface {
       }
     }
     // Repeatable rows (grid cards, gallery images): pre-render each cell's image
-    // to a container-query Rift picture (HTML), since a slot can't nest per row.
+    // to a Rift picture (HTML), since a slot can't nest per row.
     $props = $this->rowPictures($name, $props, $langcode);
 
     // Link props (cta_url / secondary_url / a logo row's url) may hold a page
@@ -859,16 +902,23 @@ final class PageSpikeController implements ContainerInjectionInterface {
   }
 
   /**
-   * Pre-render a repeatable's per-row image as a container-query Rift picture.
+   * Rift third-party settings for a row (cell) picture: none (DECISIONS 0555).
    *
-   * For a component in {@see ROW_PICTURES}, walks its row array and adds an
+   * Cells are plain <picture>s sized per `columns` by their view mode; container
+   * queries would trade the real <img> for a background. GridCellBuilderTest
+   * reads this to prove which builder renders a cell.
+   */
+  public const ROW_PICTURE_SETTINGS = [];
+
+  /**
+   * Pre-render a repeatable's per-row image as a Rift picture.
+   *
+   * For a component with a `rows` map, walks its row array and adds an
    * `<image>_html` sibling to each row whose image is a resolvable media token —
-   * a container-query Rift picture flattened to markup (the slot mechanism can't
-   * nest per row). The raw token is LEFT in place so {@see resolveEmbeds()} still
-   * flattens it to a URL for the twig's no-rift / raw-URL fallback branch.
-   * Rendered in isolation: the per-image @container CSS rides inline in the
-   * markup and the 2 base rules live in aincient-pages.css (the bespoke shell
-   * doesn't auto-attach the rift_container_query library).
+   * a Rift picture flattened to markup (the slot mechanism can't nest per row).
+   * The view mode follows the section's `columns` and `fit` (0555, 0552). The
+   * raw token is LEFT in place so {@see resolveEmbeds()} still flattens it to a
+   * URL for the twig's no-rift / raw-URL fallback branch.
    */
   private function rowPictures(string $name, array $props, ?string $langcode): array {
     $rows = $this->catalog->discovered()->def($name)['rows'] ?? [];
@@ -876,7 +926,10 @@ final class PageSpikeController implements ContainerInjectionInterface {
     if ($rowsProp === NULL) {
       return $props;
     }
-    $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => (string) ($rows[$rowsProp]['view_mode'] ?? '')];
+    if (!empty($rows[$rowsProp]['row_fit'])) {
+      return $this->slidePictures($rowsProp, $rows[$rowsProp], $props, $langcode);
+    }
+    $map = ['rows' => $rowsProp, 'image' => (string) ($rows[$rowsProp]['image'] ?? 'image'), 'view_mode' => self::viewModeFor($rows[$rowsProp], self::fitOf($props), self::columnsOf($props))];
     $styles = $rows[$rowsProp]['styles'] ?? [];
     $map['styles'] = is_array($styles) ? array_filter(array_map('strval', $styles), static fn($k) => preg_match('/^[a-z]+$/', (string) $k) === 1, ARRAY_FILTER_USE_KEY) : [];
     if ($map['view_mode'] === '' || !is_array($props[$map['rows']] ?? NULL)) {
@@ -902,15 +955,114 @@ final class PageSpikeController implements ContainerInjectionInterface {
           $props[$map['rows']][$i][$map['image'] . '_' . $suffix] = $url;
         }
       }
-      $picture = $this->embed->picture($token, $map['view_mode'], $langcode, [
-        'rift_container_query' => ['enable_container_queries' => TRUE],
-      ], $imgAttributes);
+      $picture = $this->embed->picture($token, $map['view_mode'], $langcode, self::ROW_PICTURE_SETTINGS, $imgAttributes);
       if ($picture !== NULL) {
         $props[$map['rows']][$i][$map['image'] . '_html'] = (string) $this->renderer->renderInIsolation($picture);
         $this->lcpImagePending = FALSE;
       }
     }
     return $props;
+  }
+
+  /**
+   * Pre-render the pictures of rows that each carry their own fit (slides, 0567).
+   *
+   * Per row: the fit is the row's own `fit` when set, else worked out from the
+   * picture (C-04): wider than {@see WHOLE_RATIO} shows whole, anything else
+   * is cut around its focus point to the band at the section's `height`
+   * (`heights.<height>`; whole = `view_modes.whole`). The resolved fit is
+   * written back on the row for the twig; the stored schema is untouched.
+   * With `eager_first` the first row loads eagerly (and takes the page's LCP
+   * slot when it is still open) and every later row lazy-loads (C-07).
+   *
+   * @param array<string, mixed> $map
+   *   The component's `rows.<prop>` metadata.
+   */
+  private function slidePictures(string $rowsProp, array $map, array $props, ?string $langcode): array {
+    if (!is_array($props[$rowsProp] ?? NULL)) {
+      return $props;
+    }
+    $field = (string) ($map['image'] ?? 'image');
+    $heights = is_array($map['heights'] ?? NULL) ? $map['heights'] : [];
+    $height = is_string($props['height'] ?? NULL) && isset($heights[$props['height']]) ? $props['height'] : array_key_first($heights);
+    $cropMode = $height !== NULL ? (string) $heights[$height] : '';
+    $wholeMode = (string) ($map['view_modes']['whole'] ?? '');
+    $first = TRUE;
+    foreach ($props[$rowsProp] as $i => $row) {
+      if (!is_array($row)) {
+        continue;
+      }
+      $token = $row[$field] ?? NULL;
+      $isToken = is_string($token) && $this->embed->isToken($token);
+      $fit = in_array($row['fit'] ?? NULL, PageStore::FITS, TRUE)
+        ? $row['fit']
+        : self::fitFromSize($isToken ? $this->embed->dimensions($token) : NULL);
+      $props[$rowsProp][$i]['fit'] = $fit;
+      if (!empty($map['eager_first']) && $first) {
+        $attributes = $this->lcpImagePending ? ['loading' => 'eager', 'fetchpriority' => 'high'] : ['loading' => 'eager'];
+      }
+      else {
+        $attributes = ['loading' => 'lazy'];
+      }
+      $first = FALSE;
+      $viewMode = $fit === 'whole' ? $wholeMode : $cropMode;
+      if (!$isToken || $viewMode === '') {
+        continue;
+      }
+      $picture = $this->embed->picture($token, $viewMode, $langcode, self::ROW_PICTURE_SETTINGS, $attributes);
+      if ($picture !== NULL) {
+        $props[$rowsProp][$i][$field . '_html'] = (string) $this->renderer->renderInIsolation($picture);
+        $this->lcpImagePending = FALSE;
+      }
+    }
+    return $props;
+  }
+
+  /**
+   * A picture wider than this (width ÷ height) shows whole when no fit is set:
+   * a banner or panorama cut to a band would lose its sides (C-04).
+   */
+  public const WHOLE_RATIO = 2.0;
+
+  /**
+   * The fit for a picture of this size when none is set (C-04): whole when it
+   * is wider than {@see WHOLE_RATIO}, otherwise crop (also for an unknown size).
+   *
+   * @param array{0: int, 1: int}|null $size
+   */
+  public static function fitFromSize(?array $size): string {
+    if ($size === NULL || $size[1] <= 0) {
+      return 'crop';
+    }
+    return $size[0] / $size[1] > self::WHOLE_RATIO ? 'whole' : 'crop';
+  }
+
+  /** The section's columns (2|3|4); absent or unknown = 3, the SDC default. */
+  private static function columnsOf(array $props): int {
+    $columns = (int) ($props['columns'] ?? 3);
+    return in_array($columns, [2, 3, 4], TRUE) ? $columns : 3;
+  }
+
+  /** The section's image fit (0552): 'whole' or 'crop' (absent/unknown). */
+  private static function fitOf(array $props): string {
+    return ($props['fit'] ?? NULL) === 'whole' ? 'whole' : 'crop';
+  }
+
+  /**
+   * The Rift view mode for an image prop or row map at a fit: for a row map
+   * with `columns.<n>` (0555) its `columns.<n>.<fit>`, else its
+   * `view_modes.<fit>`, else its single `view_mode`, else ''.
+   */
+  private static function viewModeFor(mixed $tuning, string $fit, ?int $columns = NULL): string {
+    if (!is_array($tuning)) {
+      return '';
+    }
+    $byColumns = $columns !== NULL ? ($tuning['columns'][$columns][$fit] ?? NULL) : NULL;
+    if (is_string($byColumns) && $byColumns !== '') {
+      return $byColumns;
+    }
+    $byFit = $tuning['view_modes'][$fit] ?? NULL;
+    return is_string($byFit) && $byFit !== '' ? $byFit : (string) ($tuning['view_mode'] ?? '');
   }
 
   /** Rift third-party settings enabling container-query mode for a slot, or []. */
@@ -989,6 +1141,23 @@ final class PageSpikeController implements ContainerInjectionInterface {
     // is cached route-agnostically and one page's links leak onto the next.
     $this->chrome->cacheability()->applyTo($header);
     return $header;
+  }
+
+  /**
+   * The breadcrumb under the header on a nested page (DECISIONS 0556), or
+   * nothing. Its cache metadata follows the structure, the switch and the
+   * trail's pages.
+   *
+   * @return list<array<string, mixed>>
+   */
+  private function breadcrumb(NodeInterface $node): array {
+    $crumb = $this->chrome->breadcrumb($node);
+    if ($crumb === NULL) {
+      return [];
+    }
+    $build = $this->component('breadcrumb', $crumb['props']);
+    $crumb['cache']->applyTo($build);
+    return [$build];
   }
 
   /** The brand footer, shown on every page (nav = core 'footer' menu). */
@@ -1123,7 +1292,7 @@ HTML;
       if ($modulePath === '' || !is_file("$modulePath/{$sheet['path']}")) {
         continue;
       }
-      $href = htmlspecialchars(base_path() . "$modulePath/{$sheet['path']}?v=" . @filemtime("$modulePath/{$sheet['path']}"), ENT_QUOTES);
+      $href = htmlspecialchars(base_path() . "$modulePath/{$sheet['path']}?v=" . AssetVersion::of("$modulePath/{$sheet['path']}"), ENT_QUOTES);
       $links .= "\n  <link rel=\"stylesheet\" href=\"$href\">";
     }
     return $links;

@@ -20,7 +20,7 @@ agent (no art-direction choice; that's deliberately deferred):
 | Surface | Mechanism | Output | Why |
 |---|---|---|---|
 | **Single images** — `hero.image`, `content.image`, `article-header.cover` | SDC **slot** holding a Rift render array | real `<picture>` (srcset, webp, alt, SEO) | width ≈ viewport; semantic `<img>` matters |
-| **Repeatables** — `grid.cards[].image`, `gallery.images[].image` | **pre-rendered HTML** in a sibling `<key>_html` field | container-query `<figure>` (sized by its box, not the viewport) | a grid/gallery cell is never 100vw; slots can't nest per array row |
+| **Repeatables** — `grid.cards[].image`, `gallery.images[].image` | **pre-rendered HTML** in a sibling `<key>_html` field | a plain `<picture>` sized per `columns` (2/3/4) × `fit` by the row map's `columns:` view modes (0555; no container queries); `ImgAttributeRelocatingBuilder` (priority 5) renders it, `GridCellBuilderTest` names it | a grid/gallery cell is never 100vw; slots can't nest per array row |
 | **Decorative** — `logos[].image`, `testimonials`/`team` `avatar` | plain core image style (`IMAGE_STYLES`) | `<img src>` | small, fixed-size; Rift buys nothing (Phase 4 skip — by design, not missed) |
 
 ## The deterministic maps (all in `PageSpikeController`)
@@ -30,10 +30,11 @@ agent (no art-direction choice; that's deliberately deferred):
   rendered as a Rift `<picture>`. Add a line here to convert a single image.
 - **`ROW_PICTURES`** — `[component => ['rows', 'image', 'view_mode']]`. The
   repeatable equivalent: `rowPictures()` walks the row array, resolves each cell's
-  token to a **container-query** picture, and stores the markup in `<image>_html`.
+  token to a plain picture (`ROW_PICTURE_SETTINGS` = no third-party settings) in
+  the columns × fit view mode, and stores the markup in `<image>_html`.
 - **`CONTAINER_QUERY`** — `[component][prop] => bool` for the SLOT path only
-  (currently empty; the only CQ consumers are repeatables, which use
-  `ROW_PICTURES`). A single-image slot whose width ≈ viewport stays on `<picture>`.
+  (unused: no built-in asks for container queries since 0555). A slot that opts
+  in is drawn by rift's container-query builder (priority 10 beats ours, 5).
 - **`IMAGE_STYLES`** — the plain-`<img>` URL path: the fallback when Rift is
   absent, AND the final home for the decorative skip (logos/avatars).
 
@@ -52,7 +53,17 @@ claims the slot **without** promoting its many images. The attributes ride
 `EntityEmbedResolver::picture($attributes)` → Rift's `attributes` config; our
 `ImgAttributeRelocatingBuilder` (a `RiftBuilder` plugin, priority 10) moves
 img-scoped attributes from `<picture>` — where upstream Rift puts them, inert —
-onto the inner `<img>`. Delete the plugin when Rift fixes this upstream.
+onto the inner `<img>`. It also puts the `px` unit back on `sizes` (Rift trims it) and
+sets `--ain-natural-w` (the original width) on `<picture>`. Delete each part when Rift
+fixes it upstream.
+
+**Image fit (0552).** `image`, `content`, `gallery` carry `fit: crop | whole` (absent =
+crop). The view mode comes from `image_props.<prop>.view_modes.<fit>` (rows:
+`rows.<prop>.view_modes.<fit>`), falling back to `view_mode`. `*_whole` modes are `nop`
+(the picture's own shape, width-only styles, never upscaled); the whole CSS
+(`.ain-img--whole`, `.ain-tile--whole` in `build/input.css`) caps the image at
+`--ain-natural-w` so a small picture's 2x file (= the 1x file) isn't drawn at half size.
+`PageStore` saves every new placement with `fit: whole`.
 
 ## Wiring a NEW image slot
 
@@ -66,8 +77,9 @@ A **single** image (renders as `<picture>`):
 4. In the `.component.yml`, move `<prop>` from `props:` to `slots:`; drop any
    `<prop>_alt` prop (alt rides inside the picture, from the Media entity).
 
-A **repeatable** cell (renders as a container query): add a `ROW_PICTURES` entry
-and make the twig prefer `{{ row.<image>_html|raw }}`, falling back to the existing
+A **repeatable** cell (a plain `<picture>`): give the component's `rows:` map a
+`view_mode`, and a `columns: {2: {crop, whole}, 3: …, 4: …}` map when it has a
+`columns` prop (each count gets Rift sizes for its real cell width, 0555); make the twig prefer `{{ row.<image>_html|raw }}`, falling back to the existing
 `<img src="{{ row.<image> }}">`. Do NOT turn the row array into a slot — slots are
 flat top-level regions and can't nest per row; that would also break the agent
 contract (the `cards`/`images` prop arrays must stay byte-identical).
@@ -85,10 +97,12 @@ contract (the `cards`/`images` prop arrays must stay byte-identical).
   a manually-placed crop (verified — returns the full-size original at the wrong
   ratio). The `WxHh` dimension styles use `focal_point_scale_and_crop` (default
   center) so they downsize + crop any image.
-- **Auto-generated `WxHh` image styles are RUNTIME artifacts.** Rift creates them
-  on demand. They appear in `drush cex` once referenced — do **not** commit them to
-  `config/sync` (revert those files). `rift.settings.yml` itself IS committed and
-  exports cleanly.
+- **Every `WxHh` / `Nw` style a view mode uses MUST ship in `config/sync`.** Rift
+  creates a missing one on first render; unshipped, an appliance's `config:status`
+  is dirty (the release lane's upgrade gate fails, as v0.34.0's first candidate did)
+  and every converge's full import deletes it again. After adding or resizing a
+  view mode, `RiftStylesShippedTest` lists the missing names; write them to sync
+  (single-item `config.storage.sync->write()`, or copy a sibling file's shape).
 - **The bespoke page shell does NOT auto-attach `#attached` libraries.**
   `PageSpikeController::shell()` hand-builds `<head>` and only inlines
   `aincient-pages.css`, and CQ images are rendered with `renderInIsolation`

@@ -170,11 +170,17 @@ function aincient_theme_preprocess_page(array &$variables): void {
     return;
   }
   $chrome = \Drupal::service('aincient_pages.chrome');
+  $header_props = $chrome->headerProps();
   $variables['site_header'] = [
     '#type' => 'component',
     '#component' => 'atelier:site-header',
-    '#props' => $chrome->headerProps(),
+    '#props' => $header_props,
   ];
+  // The header's narrow-screen menu (atelier-cms#40) works without JS; the
+  // island only adds Escape / tap-outside / close-on-widen.
+  if (!empty($header_props['nav'])) {
+    $variables['site_header']['#attached']['library'][] = 'aincient_pages/site-menu';
+  }
   $variables['site_footer'] = [
     '#type' => 'component',
     '#component' => 'atelier:site-footer',
@@ -228,6 +234,9 @@ function _aincient_theme_identity_panel(): array {
     'name' => $identity->name() ?: \Drupal::config('system.site')->get('name'),
     'tagline' => $identity->tagline(),
     'logo_url' => $identity->logoUrl(),
+    // The split card's identity panel is ink (`--foreground`): it shows the
+    // logo for dark backgrounds when the brand's ink resolves dark (0559).
+    'panel_logo_url' => \Drupal::service('aincient_pages.chrome')->logoProps('panel')['logo_url'],
     'build_with' => $identity->buildWith(),
   ];
 }

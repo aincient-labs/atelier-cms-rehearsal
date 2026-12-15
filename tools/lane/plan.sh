@@ -30,10 +30,12 @@ for i in $(seq 1 "$SQLITE_SHARDS"); do
   add "PHPUnit sqlite ${i}/${SQLITE_SHARDS}" phpunit "sqlite:${i}/${SQLITE_SHARDS}" "$AMD" true
 done
 add "Engine tier + patches lock" checks "" "$AMD" true
+add "Upgrade floor" floor "" "$AMD" false
 add "Converge bats" bats "" "$AMD" false
 add "chat-ui vitest + typecheck" chatui "" "$AMD" false
 add "Smoke + grype (amd64)" smoke "amd64+grype" "$AMD" false
 add "Upgrade from the previous release" upgrade "" "$AMD" false
+add "Console API contract" contract "" "$AMD" false
 [ "${LANE_NO_ARM:-}" = 1 ] || add "Smoke (arm64)" smoke "arm64" "$ARM" false
 
 json="$(IFS=,; printf '[%s]' "${entries[*]}")"

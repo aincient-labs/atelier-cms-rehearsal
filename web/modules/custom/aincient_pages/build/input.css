@@ -78,6 +78,39 @@
    to the full-URL path — the responsive rift image is .ain-img > picture > img, so it
    is untouched and keeps its existing (working) responsive-picture behaviour. */
 .ain-img > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Whole picture (fit: whole, DECISIONS 0552): the picture keeps its own shape,
+   centred, and never grows past its own pixels. --ain-natural-w is the original
+   width, set on the <picture> by our rift builder: rift never upscales, so a
+   small image's 2x file is the 1x file and would otherwise draw at half size.
+   Radius/shadow/ring sit on the picture itself (the wrapper's `*:` classes). */
+.ain-img--whole { display: flex; justify-content: center; }
+.ain-img--whole picture { display: block; width: 100%; max-width: var(--ain-natural-w, 100%); }
+.ain-img--whole picture img { display: block; width: 100%; height: auto; }
+.ain-img--whole > img { display: block; width: auto; max-width: 100%; height: auto; }
+/* Capped whole picture (split hero, atelier-cms#49): a tall portrait or a
+   wide panorama keeps its shape but never outgrows the screen. The <picture>
+   steps aside and the <img> carries the frame, so radius, ring and shadow hug
+   the picture at whatever size the cap leaves it. */
+.ain-img--whole.ain-img--capped picture { display: contents; }
+.ain-img--whole.ain-img--capped picture img,
+.ain-img--whole.ain-img--capped > img {
+  width: auto;
+  max-width: min(100%, var(--ain-natural-w, 100%));
+  height: auto;
+  max-height: min(70vh, 44rem);
+  border-radius: var(--card-radius);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow-2xl);
+}
+/* Gallery grid tile, whole: an even 4:3 tile with the image fitted inside. */
+.ain-tile--whole picture { display: block; width: 100%; height: 100%; }
+.ain-tile--whole img { display: block; width: 100%; height: 100%; object-fit: contain; }
+/* Slides (0567). Crop: the picture fills the band, cut around its focus point
+   (Rift crops per screen; object-cover trims the rest). Whole: the picture at
+   its own shape across the full width. The bare <img> is the no-Rift path. */
+.ain-slide--fill picture { display: block; width: 100%; height: 100%; }
+.ain-slide--fill img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ain-slide--whole picture { display: block; width: 100%; }
+.ain-slide--whole img { display: block; width: 100%; height: auto; }
 /* Container-query mode (card/gallery, Phase 3): Rift emits its own self-sizing
    markup, so just let it fill the wrapper. Folds in the rift_container_query
    base library (the bespoke page shell doesn't auto-attach #attached libs). */

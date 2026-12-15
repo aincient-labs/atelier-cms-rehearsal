@@ -41,7 +41,7 @@ final class CatalogCompiler {
     'block' => [
       'order' => 20,
       'icon' => '▣',
-      'use' => 'Place a reusable GLOBAL BLOCK — a saved fragment (a shared CTA, banner, or footer note). Edit the block once and every page that uses it updates. Reach for it when the SAME content must appear on many pages.',
+      'use' => 'A saved GLOBAL BLOCK (a shared CTA, banner or footer note): edit it once and every page using it updates. For content that repeats across pages.',
       'props' => [
         'ref' => '',
       ],
@@ -60,8 +60,9 @@ final class CatalogCompiler {
    * @param array $constraint
    *   The aincient_pages.site_constraint payload:
    *   {components?: string[], tones?: string[], variants?: {name: string[]},
-   *   component_tones?: {name: string[]}} —
-   *   each list REMOVES site-wide (narrowing-only; empty = no-op).
+   *   component_tones?: {name: string[]}, pairs?: {name: {use: string,
+   *   per_kind: bool}}} — each list REMOVES site-wide (narrowing-only; empty =
+   *   no-op); `pairs` picks which of a same-name pair is offered.
    * @param string $kindId
    *   The kind id to stamp on the catalog (used when $kind is NULL).
    * @param array $fallback
@@ -118,6 +119,13 @@ final class CatalogCompiler {
         // and per-repeatable row pictures {rows-prop: {image, view_mode}}.
         'image_props' => is_array($atelier['image_props'] ?? NULL) ? $atelier['image_props'] : [],
         'rows' => is_array($atelier['rows'] ?? NULL) ? $atelier['rows'] : [],
+        // Props only some variants show (D-04, 0567): {prop: [variant, …]}.
+        // The studio hides the prop's control on any other variant.
+        'variant_props' => is_array($atelier['variant_props'] ?? NULL) ? $atelier['variant_props'] : [],
+        // The studio's choices for a prop whose agent hint differs (0567):
+        // {prop: [value, …]}. Slides offers the chat only `tall|full` (its `use` says leave
+        // height out unless asked) while the studio offers medium|tall|full.
+        'studio_enums' => is_array($atelier['studio_enums'] ?? NULL) ? $atelier['studio_enums'] : [],
         // W5: a pack component's pre-compiled stylesheet, module-relative.
         'stylesheet' => (string) ($atelier['stylesheet'] ?? ''),
         // Phase 5: declared render fixtures double as the agent's few-shot
@@ -138,9 +146,23 @@ final class CatalogCompiler {
       $byName[$name][] = $fullId;
     }
     $hidden = [];
+    // The owner's pair choice (D-03): {short: {use: <full id>, per_kind: bool}}.
+    // An entry counts only while `use` is one of the discovered ids of a real
+    // pair; otherwise (no entry, dangling, no longer a pair) the ranking below
+    // is untouched, so a pair-free site compiles exactly as before.
+    $pairs = is_array($constraint['pairs'] ?? NULL) ? $constraint['pairs'] : [];
     foreach ($byName as $name => $ids) {
-      usort($ids, static function (string $a, string $b) use ($preferred): int {
-        $rank = static fn(string $id): int => in_array($id, $preferred, TRUE) ? 0 : (str_starts_with($id, ComponentCatalog::BUILTIN_PROVIDER . ':') ? 2 : 1);
+      $choice = $pairs[$name] ?? NULL;
+      $use = is_array($choice) && is_string($choice['use'] ?? NULL) && count($ids) > 1 && in_array($choice['use'], $ids, TRUE) ? $choice['use'] : NULL;
+      // per_kind: a kind naming one of the pair by its full id keeps that one.
+      $kindNames = $use !== NULL && !empty($choice['per_kind']) && array_intersect($ids, $preferred) !== [];
+      usort($ids, static function (string $a, string $b) use ($preferred, $use, $kindNames): int {
+        $rank = static function (string $id) use ($preferred, $use, $kindNames): int {
+          if ($use !== NULL && !$kindNames) {
+            return $id === $use ? 0 : 1;
+          }
+          return in_array($id, $preferred, TRUE) ? 0 : (str_starts_with($id, ComponentCatalog::BUILTIN_PROVIDER . ':') ? 2 : 1);
+        };
         return [$rank($a), $a] <=> [$rank($b), $b];
       });
       foreach ($ids as $i => $fullId) {
@@ -154,7 +176,7 @@ final class CatalogCompiler {
       }
     }
     foreach (self::VIRTUAL_REFERENCE as $name => $def) {
-      $tiers['reference'][$name] ??= $def + ['provider' => '', 'tier' => 'reference', 'icon' => '', 'image_props' => [], 'rows' => [], 'examples' => []];
+      $tiers['reference'][$name] ??= $def + ['provider' => '', 'tier' => 'reference', 'icon' => '', 'image_props' => [], 'rows' => [], 'variant_props' => [], 'studio_enums' => [], 'examples' => []];
     }
     foreach ($tiers as &$defs) {
       $sortable = [];

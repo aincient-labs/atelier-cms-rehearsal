@@ -47,6 +47,9 @@ export type ChromeIdentity = {
   /** The brand logo as a `media:<id>` token (or '' for none) — picked/uploaded
    *  through the unified Library picker; the preview resolves it server-side. */
   logo: string;
+  /** The logo for dark backgrounds (DECISIONS 0559), a `media:<id>` token or ''
+   *  (the surfaces then show `logo`). Optional: absent from an older backend. */
+  logo_dark?: string;
   /** The favicon as a `media:<id>` token (or '' for none). */
   favicon: string;
   /** Site information — layered over core's system.site at runtime by the
@@ -67,11 +70,22 @@ export type ChromePrivacy = {
 };
 
 /** The whole Globals working draft (what the preview renders, what Publish saves). */
+/** One page of the site structure draft (DECISIONS 0556): the page id, its
+ *  typed address segments by langcode (`{}` = follows the title), its children. */
+export type StructureDraftItem = {
+  page: number;
+  segments: Record<string, string>;
+  children: StructureDraftItem[];
+};
+
 export type ChromeDraft = {
   chrome: ChromeLayout;
   identity: ChromeIdentity;
   privacy: ChromePrivacy;
   menus: { main: ChromeMenuLink[]; footer: ChromeMenuLink[] };
+  /** The site structure, the WHOLE tree in order — Navigation & Pages' slice;
+   *  `null` on a site without one. The chrome preview ignores it. */
+  structure?: { tree: StructureDraftItem[] } | null;
 };
 
 let current: ChromeDraft | null = null;
